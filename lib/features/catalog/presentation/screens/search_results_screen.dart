@@ -15,13 +15,16 @@ import '../../../../core/navigation/safe_back.dart';
 
 /// The search-box "pill" at the top of a results page: shows what was
 /// searched; tapping it goes back to the suggestions page to refine it.
-PreferredSizeWidget _resultsAppBar(BuildContext context, String query) {
+PreferredSizeWidget _resultsAppBar(BuildContext context, String query, {String mode = 'services'}) {
   return AppBar(
     titleSpacing: 0,
     backgroundColor: Colors.white,
     elevation: 0.5,
     title: GestureDetector(
-      onTap: () => context.goBack(),
+      // Keep the searched text in the box so it can be edited (not cleared).
+      onTap: () => context.pushReplacement(
+        '/search?mode=$mode&q=${Uri.encodeQueryComponent(query)}',
+      ),
       child: Container(
         height: 44,
         margin: const EdgeInsets.only(right: 16),
@@ -745,7 +748,7 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: _resultsAppBar(context, q),
+      appBar: _resultsAppBar(context, q, mode: 'groceries'),
       body: Builder(builder: (context) {
         if (st.loading) {
           final cols = AppResponsive.productColumns(MediaQuery.sizeOf(context).width);

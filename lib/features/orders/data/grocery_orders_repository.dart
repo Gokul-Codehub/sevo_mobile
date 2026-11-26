@@ -763,22 +763,42 @@ class GroceryOrdersRepository {
   Future<MarketplaceQuote?> quote(List<CartItem> items, {String? couponCode, QuoteDestination? destination}) async {
     final entries = marketplaceCartEntries(items);
     if (entries.isEmpty) return null;
-    try {
-      final response = await api.post(
-        '/carts/marketplace/quote/',
-        data: {
-          'items': [for (final e in entries) e.toJson()],
-          if ((couponCode ?? '').isNotEmpty) 'coupon_code': couponCode,
-          if (destination != null) ...destination.toJson(),
-        },
-      );
-      final body = response.data;
-      final data = body is Map ? body['data'] : null;
-      if (data is! Map) return null;
-      return MarketplaceQuote.fromData(data);
-    } on Exception {
-      return null;
+    // One quiet retry on a busy / rate-limited / temporarily failing server (429, 5xx, no connection): without it the
+    // whole quote - and the Special offers card that rides on it - silently vanished for that cart.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final response = await api.post(
+          '/carts/marketplace/quote/',
+          data: {
+            'items': [for (final e in entries) e.toJson()],
+            if ((couponCode ?? '').isNotEmpty) 'coupon_code': couponCode,
+            if (destination != null) ...destination.toJson(),
+          },
+        );
+        final body = response.data;
+        final data = body is Map ? body['data'] : null;
+        if (data is! Map) {
+          debugPrint('[Quote] unexpected response shape: ${body.runtimeType}');
+          return null;
+        }
+        final promo = data['promotion'];
+        debugPrint('[Quote] ok; promotion=${promo is Map ? 'has_active_campaign=${promo['has_active_campaign']} campaigns=${(promo['campaigns'] as List?)?.length ?? 0}' : promo}');
+        return MarketplaceQuote.fromData(data);
+      } on DioException catch (e) {
+        final code = e.response?.statusCode;
+        debugPrint('[Quote] failed (attempt ${attempt + 1}) status=$code body=${e.response?.data}');
+        final retryable = code == null || code == 429 || code >= 500;
+        if (attempt == 0 && retryable) {
+          await Future<void>.delayed(const Duration(milliseconds: 900));
+          continue;
+        }
+        return null;
+      } on Exception catch (e) {
+        debugPrint('[Quote] failed: $e');
+        return null;
+      }
     }
+    return null;
   }
 
   /// The Fast Delivery / Take Away hours; null when they could not be fetched (then nothing is switched off).

@@ -23,9 +23,12 @@ import '../../domain/search_keywords.dart';
 /// [mode] comes from the Home search bar (the active Groceries / Services
 /// tab); when it is missing the current Home mode is used.
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({super.key, this.mode, this.startVoice = false});
+  const SearchScreen({super.key, this.mode, this.startVoice = false, this.initialQuery = ''});
 
   final SearchMode? mode;
+
+  /// Pre-fills the box (e.g. editing the search shown on a results page).
+  final String initialQuery;
 
   /// Opened from the mic on the Home search bar: start listening right away.
   final bool startVoice;
@@ -67,6 +70,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialQuery.trim();
+    if (initial.isNotEmpty) {
+      _controller.value = TextEditingValue(
+        text: initial,
+        selection: TextSelection.collapsed(offset: initial.length),
+      );
+      _typed = initial;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _focus.requestFocus();
+        _onChanged(_controller.text);
+      });
+    }
     if (widget.startVoice) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_startVoice());

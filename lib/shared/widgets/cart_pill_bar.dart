@@ -1,6 +1,5 @@
 import '../../core/navigation/safe_back.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../theme/app_colors.dart';
 

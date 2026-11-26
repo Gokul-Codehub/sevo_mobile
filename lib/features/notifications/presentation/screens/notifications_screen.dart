@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/refresh/refresh_runner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';

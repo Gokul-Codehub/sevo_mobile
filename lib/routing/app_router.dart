@@ -308,6 +308,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               final screen = SearchScreen(
                 mode: SearchModeX.fromWire(state.uri.queryParameters['mode']),
                 startVoice: state.uri.queryParameters['voice'] == '1',
+                initialQuery: state.uri.queryParameters['q'] ?? '',
               );
               return screen.mode == SearchMode.groceries
                   ? GuardedGroceryTheme(child: screen)

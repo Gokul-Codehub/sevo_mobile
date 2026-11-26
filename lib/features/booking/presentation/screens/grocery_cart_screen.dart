@@ -2,6 +2,7 @@ import '../../../orders/presentation/buy_it_again_strip.dart';
 import '../../../auth/domain/auth_return.dart';
 import 'dart:math' as math;
 import 'package:decimal/decimal.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -84,6 +85,7 @@ class GroceryCartScreen extends ConsumerStatefulWidget {
 
 class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
   List<PromoOffer> _lastOffers = const [];
+  String _lastQuoteState = '';
   // Scroll target for "choose a delivery slot first" - see revealField().
   final _slotCardKey = GlobalKey(debugLabel: 'deliverySlot');
   /// The cart as the list shows it: loose products one by one, and each combo's
@@ -430,9 +432,23 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
   /// Places the order through the marketplace checkout, exactly like the web store: the order goes to the seller to
   /// pack, Seller Hub stock is reserved, and it is tracked on its own order page (also listed in My Bookings).
   /// Where this order is going (and how), for the server's road-distance delivery pricing.
+  /// The address this screen is delivering to: the one chosen app-wide, else the same saved / confirmed-live address the
+  /// screen shows. The offers and the delivery price must be asked for THIS address - reading only the app-wide choice left
+  /// them without a map pin (no quote, so no Special offers card) when the customer is using a saved default or a confirmed
+  /// current location.
+  Address? _deliveryAddressFor(Address? chosen, List<Address> addresses, CustomerLocationState loc) {
+    if (chosen != null) return chosen;
+    final saved = _selectedAddress ?? addresses.where((a) => a.isDefault).firstOrNull ?? addresses.firstOrNull;
+    return saved ?? _liveAddressFor(loc);
+  }
+
   QuoteDestination _quoteDestination() {
     final takeaway = _isTakeaway;
-    final addr = ref.read(selectedAddressProvider);
+    final addr = _deliveryAddressFor(
+      ref.read(selectedAddressProvider),
+      ref.read(addressListProvider).valueOrNull ?? const [],
+      ref.read(customerLocationProvider),
+    );
     return QuoteDestination(
       type: takeaway ? 'TAKEAWAY' : (_deliveryOption == _DeliveryOption.scheduled ? 'SLOT' : 'FAST'),
       lat: takeaway ? _pickup?.latitude : addr?.latitude,
@@ -884,11 +900,25 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     // progress card are not shown.
     final mkt = cartItems.isNotEmpty;
     // Seller Hub grocery delivery is priced by the server from the road distance to the chosen address.
-    final deliveryAddress = mkt && !_isTakeaway ? ref.watch(selectedAddressProvider) : null;
+    final deliveryAddress = mkt && !_isTakeaway
+        ? _deliveryAddressFor(
+            ref.watch(selectedAddressProvider),
+            ref.watch(addressListProvider).valueOrNull ?? const [],
+            ref.watch(customerLocationProvider),
+          )
+        : null;
     final deliveryQuoteAsync = (deliveryAddress?.latitude != null && deliveryAddress?.longitude != null)
         ? ref.watch(marketplaceDeliveryQuoteProvider((destination: _quoteDestination(), coupon: _mktCouponCode ?? '')))
         : null;
     final deliveryQuote = deliveryQuoteAsync?.valueOrNull;
+    // Why the Special offers card may be missing: it needs the server quote, which needs an address with a map pin.
+    final quoteState = deliveryQuoteAsync == null
+        ? 'skipped (mkt=$mkt takeaway=$_isTakeaway addr=${deliveryAddress == null ? 'none' : 'lat=${deliveryAddress.latitude} lng=${deliveryAddress.longitude}'})'
+        : (deliveryQuote == null ? 'no quote yet/failed' : 'offers=${deliveryQuote.offers.length}');
+    if (quoteState != _lastQuoteState) {
+      _lastQuoteState = quoteState;
+      debugPrint('[CartOffers] $quoteState');
+    }
     // Kept between quotes, so the offer card (and its counting numbers) stays on screen while a new quote loads.
     if (deliveryQuote != null) _lastOffers = deliveryQuote.offers;
     final promoOffers = deliveryQuote?.offers ?? _lastOffers;
@@ -3634,7 +3664,7 @@ class _PromoOffersCardState extends ConsumerState<_PromoOffersCard> {
           const SizedBox(height: 12),
           // Animated progress bar: it slides to the new value whenever the cart changes.
           TweenAnimationBuilder<double>(
-            tween: Tween<double>(end: unlocked ? 1.0 : progress),
+            tween: Tween<double>(end: unlocked ? 1.0 : progress.clamp(0.0, 0.985)),
             duration: const Duration(milliseconds: 700),
             curve: Curves.easeOutCubic,
             builder: (context, v, _) => ClipRRect(
@@ -3669,7 +3699,7 @@ class _PromoOffersCardState extends ConsumerState<_PromoOffersCard> {
                         ]),
             ),
             const SizedBox(width: 8),
-            _JumpNumber(value: (unlocked ? 100 : progress * 100).roundToDouble(), suffix: '%', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: unlocked ? _green : const Color(0xFF92400E)), highlight: _green),
+            _JumpNumber(value: (unlocked ? 100 : (progress * 100).floorToDouble().clamp(0.0, 99.0)), suffix: '%', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: unlocked ? _green : const Color(0xFF92400E)), highlight: _green),
           ]),
           if (!unlocked && usable) ...[
             const SizedBox(height: 2),
