@@ -22,7 +22,7 @@ import '../../domain/address_notifier.dart';
 /// Same shape as Blinkit / Swiggy / Zomato / Amazon: search a place or pincode, use the current location, or pick a saved
 /// address (signed in). Whatever is chosen takes effect at once and is remembered; if we do not deliver there, the
 /// customer is told straight away.
-Future<void> showLocationSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<bool?> showLocationSheet(BuildContext context) => showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useRootNavigator: true,
@@ -170,7 +170,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
   /// services and groceries alike, so there is nothing more to decide here.
   Future<void> _applied() async {
     if (!mounted) return;
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(true);
   }
 
   Future<void> _pickPlace(_Place p) async {

@@ -56,12 +56,13 @@ class _OrderLiveMapState extends ConsumerState<OrderLiveMap> {
   void dispose() {
     _glide.dispose();
     _map?.dispose();
+    _map = null;
     super.dispose();
   }
 
   Future<void> _frame(LatLng? rider, LatLng? dest) async {
     final c = _map;
-    if (c == null || rider == null) return;
+    if (!mounted || c == null || rider == null) return;
     _programmaticUntil = DateTime.now().add(const Duration(milliseconds: 1500));
     try {
       if (dest == null) {
@@ -129,6 +130,7 @@ class _OrderLiveMapState extends ConsumerState<OrderLiveMap> {
                         onMapCreated: (c) {
                           _map = c;
                           Future.delayed(const Duration(milliseconds: 400), () {
+                            if (!mounted) return;
                             _framedOnce = true;
                             _lastFramed = rider;
                             _frame(rider, dest);

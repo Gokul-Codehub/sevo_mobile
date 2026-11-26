@@ -79,7 +79,7 @@ class Env {
 
   // ── App metadata ──
   static const String appName = 'SevoNiq';
-  static const String appVersion = '1.1.6';
+  static const String appVersion = '1.1.7';
 
   // ── Payment Gateway ──
   static const String defaultRazorpayKeyId = 'rzp_live_caldimservices';

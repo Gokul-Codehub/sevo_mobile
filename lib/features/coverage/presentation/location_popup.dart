@@ -97,10 +97,10 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
 
   Future<void> _enterManually() async {
     final before = ref.read(deliveryPointProvider).key;
-    await showLocationSheet(context);
+    final picked = await showLocationSheet(context);
     if (!mounted) return;
     final after = ref.read(deliveryPointProvider);
-    if (after.label.isNotEmpty && after.key != before) _markActed();
+    if (picked == true || (after.label.isNotEmpty && after.key != before)) _markActed();
   }
 
   Future<void> _notifyMe(DeliveryPoint point) async {
@@ -169,24 +169,27 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
 
     return Align(
       alignment: Alignment.bottomCenter,
-      child: Material(
-        color: Colors.white,
-        elevation: 12,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 12, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: const Color(0xFFD1D5DB), borderRadius: BorderRadius.circular(4))),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 180),
-                  alignment: Alignment.topCenter,
-                  child: card,
-                ),
-              ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
+        child: Material(
+          color: Colors.white,
+          elevation: 12,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: const Color(0xFFD1D5DB), borderRadius: BorderRadius.circular(4))),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 180),
+                    alignment: Alignment.topCenter,
+                    child: card,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -1,7 +1,6 @@
 import '../../../orders/presentation/buy_it_again_strip.dart';
 import '../../../auth/domain/auth_return.dart';
 import 'dart:math' as math;
-import 'dart:ui' show FontFeature;
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -509,9 +508,9 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
             paymentMethod: online ? 'UPI' : 'COD',
             takeaway: takeaway,
             address: takeaway ? _takeawayAddressText() : addr!.formattedAddress,
-            name: user?.name ?? '',
-            phone: user?.phone ?? '',
-            email: user?.email ?? '',
+            name: user.name ?? '',
+            phone: user.phone ?? '',
+            email: user.email ?? '',
             lat: takeaway ? _pickup?.latitude : addr?.latitude,
             lng: takeaway ? _pickup?.longitude : addr?.longitude,
             instant: instant,
@@ -867,6 +866,13 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     // Only Seller Hub groceries are sold here (like the web store); a service that happens to be in the shared cart
     // is not part of a grocery order.
     final cartItems = marketplaceLines(ref.watch(cartProvider));
+    // A campaign offer item is an add-on unlocked by regular items; if the customer removes every regular item,
+    // clear the orphaned promo line so they aren't left with a ₹1 promo-only cart that cannot check out.
+    if (cartItems.isNotEmpty && cartItems.every((i) => i.isPromotional)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(cartProvider.notifier).removePromoItems();
+      });
+    }
     final cartSummary = ref.watch(cartSummaryProvider);
     // A changed cart invalidates a coupon the server priced for the old one.
     if (_mktCouponCode != null && _mktCouponSig != cartSummary.subtotal.toString()) {

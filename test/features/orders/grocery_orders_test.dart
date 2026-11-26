@@ -1,5 +1,6 @@
 import 'package:calservices_customer/core/errors/api_error.dart';
 import 'package:calservices_customer/core/network/api_client.dart';
+import 'package:calservices_customer/features/booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
 import 'package:calservices_customer/features/orders/data/grocery_orders_repository.dart';
 import 'package:calservices_customer/features/orders/presentation/grocery_orders_screens.dart';
 import 'package:dio/dio.dart';
@@ -47,13 +48,16 @@ class _Repo extends GroceryOrdersRepository {
   }
 }
 
-Future<_Repo> pump(WidgetTester tester, Map<String, dynamic> json, {Widget? screen}) async {
+Future<_Repo> pump(WidgetTester tester, Map<String, dynamic> json, {Widget? screen, bool signedIn = true}) async {
   tester.view.physicalSize = const Size(800, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final repo = _Repo(GroceryOrder.tryParse(json)!);
   await tester.pumpWidget(ProviderScope(
-    overrides: [groceryOrdersRepositoryProvider.overrideWithValue(repo)],
+    overrides: [
+      groceryOrdersRepositoryProvider.overrideWithValue(repo),
+      isUserAuthenticatedProvider.overrideWithValue(signedIn),
+    ],
     child: MaterialApp.router(
       routerConfig: GoRouter(routes: [GoRoute(path: '/', builder: (_, __) => screen ?? const GroceryOrderDetailScreen(orderNumber: 'MKT00164'))]),
     ),
@@ -139,7 +143,7 @@ void main() {
       expect(repo.cancels, ['MKT00164']);
     });
 
-    testWidgets('on the way: OTP and the live-tracking button show, Cancel does not', (tester) async {
+    testWidgets('on the way: OTP and the live map show, Cancel does not', (tester) async {
       await pump(tester, orderJson('OUT_FOR_DELIVERY', extra: {
         'delivery_otp': '4821',
         'live_tracking': {
@@ -149,7 +153,7 @@ void main() {
         },
       }));
       expect(find.text('4821'), findsOneWidget);
-      expect(find.text('Track live on map'), findsOneWidget);
+      expect(find.text('Full screen'), findsOneWidget);
       expect(find.text('Arriving in about 7 min'), findsOneWidget);
       expect(find.text('Cancel order'), findsNothing);
     });

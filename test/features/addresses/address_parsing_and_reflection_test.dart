@@ -135,7 +135,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('HOME: Trinity Home Decors'), findsOneWidget);
+      expect(find.text('HOME: ${selected.formattedAddress}'), findsOneWidget);
       expect(find.text('DELIVERING TO'), findsOneWidget);
 
       // Tear the screen down and let any one-shot timers (banners, retries) fire, so none is left pending.
