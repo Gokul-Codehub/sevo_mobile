@@ -108,7 +108,8 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
     _close();
     _reconnect?.cancel();
     // 2s, 4s, 8s ... capped at 60s. A fresh access token is read on every attempt.
-    final secs = (2 << (_attempts.clamp(0, 5))).clamp(2, 60);
+    // After six misses it settles at one try every 5 minutes (a missing channel is not hammered every minute).
+    final secs = _attempts >= 6 ? 300 : (2 << (_attempts.clamp(0, 5))).clamp(2, 60);
     _attempts++;
     _reconnect = Timer(Duration(seconds: secs), _connect);
   }

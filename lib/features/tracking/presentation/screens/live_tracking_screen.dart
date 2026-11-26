@@ -21,6 +21,8 @@ import '../../data/tracking_service.dart';
 import '../../domain/tracking_models.dart';
 import '../widgets/gt_trip_cards.dart';
 import '../widgets/tracking_markers.dart';
+import '../widgets/rider_glide.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../../core/navigation/safe_back.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../shared/maps/sevo_map_style.dart';
@@ -55,6 +57,8 @@ class LiveTrackingScreen extends ConsumerStatefulWidget {
 
 class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
   GoogleMapController? _mapController;
+  /// Glides the rider marker between GPS fixes and works out which way he faces (see rider_glide.dart).
+  final RiderGlide _glide = RiderGlide();
   bool _startOtpCopied = false;
   bool _paymentOtpCopied = false;
   bool _deliveryOtpCopied = false;
@@ -160,7 +164,26 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
   @override
   void dispose() {
     _mapController?.dispose();
+    _glide.dispose();
     super.dispose();
+  }
+
+  /// Keeps the always-on notification card in step with what this screen shows (partner name and ETA).
+  void _refreshLiveCard(TrackingUpdate t) {
+    final id = widget.booking?.id;
+    if (id == null || id <= 0 || t.isTerminal || t.hasArrived) return;
+    if (!kTrackingTransitStatuses.contains(normalizeTrackingStatus(t.status))) return;
+    final eta = _roadRouteEtaMinutes ?? t.etaMinutes;
+    final grocery = !t.isLogistics && (t.isGrocery || (widget.booking?.isGroceryBooking ?? false));
+    final name = t.technicianName ?? widget.booking?.technician?.name;
+    NotificationService.instance.showLive(
+      bookingId: id,
+      title: name != null && name.isNotEmpty
+          ? '$name is on the way'
+          : (grocery ? 'Your order is on the way' : 'Your professional is on the way'),
+      body: eta != null ? 'Arriving in about $eta min - tap to track' : 'Tap to track live',
+      routePayload: '/bookings/$id',
+    );
   }
 
   Future<void> _maybeFetchRoute(TrackingUpdate tracking, double? destLat, double? destLng) async {
@@ -255,6 +278,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
     // computed once at screen-open.
     ref.listen<TrackingUpdate>(trackingProvider(_trackingArgs), (previous, next) {
       _maybeFetchRoute(next, destLat, destLng);
+      _refreshLiveCard(next);
     });
     // Also kick off a fetch for the very first frame using the current
     // snapshot, since ref.listen only fires on subsequent changes.
@@ -275,6 +299,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
     // Terminal bookings (cancelled / completed) keep their normal view even if no partner was ever assigned.
     final waitingForPartner = !tracking.hasDriver && !tracking.isTerminal;
     _latestTech = techPos;
+    if (techPos != null) _glide.update(techPos, serverHeading: tracking.technicianHeading);
     _latestDest = destPos;
     // Re-frame when the driver has moved ~20 m (or first appears), unless the customer took over the map.
     if (_autoFollow && _mapController != null && techPos != null) {
@@ -460,7 +485,9 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                     ),
                   )
                 else
-                  GoogleMap(
+                  ValueListenableBuilder<RiderPose?>(
+                    valueListenable: _glide.pose,
+                    builder: (context, pose, _) => GoogleMap(
                     // SEVO map look (or the cloud Map ID when one is set).
                     style: SevoMap.style,
                     cloudMapId: SevoMap.cloudMapId,
@@ -483,7 +510,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                       if (techPos != null)
                       Marker(
                         markerId: const MarkerId('technician'),
-                        position: techPos,
+                        position: pose?.position ?? techPos,
                         // Rapido-style vehicle badge that rotates to face the
                         // real live heading; `flat: true` also tilts it with
                         // the camera like a real ground-facing vehicle icon.
@@ -495,7 +522,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                             BitmapDescriptor.defaultMarkerWithHue(
                               BitmapDescriptor.hueOrange,
                             ),
-                        rotation: tracking.technicianHeading ?? 0,
+                        rotation: pose?.heading ?? tracking.technicianHeading ?? 0,
                         anchor: const Offset(0.5, 0.5),
                         flat: true,
                         infoWindow: InfoWindow(
@@ -569,6 +596,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                     },
                     myLocationButtonEnabled: false,
                     zoomControlsEnabled: false,
+                  ),
                   ),
 
                 // Re-center: turns auto-focus back on after the customer moved the map.

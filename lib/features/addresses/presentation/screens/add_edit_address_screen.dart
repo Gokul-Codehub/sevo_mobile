@@ -77,8 +77,14 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
   String _placeLine = '';
   String _lastAutoLine2 = '';
 
-  double _currentLat = 12.754598;
-  double _currentLng = 77.834477;
+  // Hosur city centre (the same fallback the web app uses); a new address replaces it with the customer's own place.
+  double _currentLat = 12.7409;
+  double _currentLng = 77.8253;
+  double _startLat = 12.7409;
+  double _startLng = 77.8253;
+  // False until the customer (or GPS / a searched place) has actually put the pin somewhere, so an untouched default
+  // is never saved as their address.
+  bool _pinMoved = false;
   GoogleMapController? _mapController;
 
   @override
@@ -93,8 +99,20 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
     _pincodeController = TextEditingController(text: addr?.postalCode ?? '635109');
     _addressType = addr?.addressType ?? 'home';
     _isDefault = addr?.isDefault ?? false;
-    _currentLat = addr?.latitude ?? 12.754598;
-    _currentLng = addr?.longitude ?? 77.834477;
+    _currentLat = addr?.latitude ?? 12.7409;
+    _currentLng = addr?.longitude ?? 77.8253;
+    if (addr == null) {
+      final here = ref.read(customerLocationProvider);
+      if (here.hasLocation) {
+        _currentLat = here.latitude!;
+        _currentLng = here.longitude!;
+      }
+      _startLat = _currentLat;
+      _startLng = _currentLng;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoDetectOnOpen());
+    } else {
+      _pinMoved = true;
+    }
     _stage = addr == null ? 0 : 1;
     _visitedDetails = addr != null;
     if (addr != null) {
@@ -116,6 +134,36 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
     _stateController.dispose();
     _pincodeController.dispose();
     super.dispose();
+  }
+
+  // A NEW address starts from the customer's own place (detected earlier) or the Hosur city centre - never from a
+  // fixed business address. It used to start on the Caldim office, so a pin that was never moved was saved (and shown)
+  // as "Caldim company, Fairmart, Hosur - 635109". Here we also quietly look for the real GPS position, but only when
+  // location permission is ALREADY granted (no prompt on open).
+  Future<void> _autoDetectOnOpen() async {
+    if (widget.initialAddress != null) return;
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm != LocationPermission.always && perm != LocationPermission.whileInUse) return;
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+      if (!mounted || _pinMoved) return; // the customer already placed the pin
+      setState(() {
+        _currentLat = position.latitude;
+        _currentLng = position.longitude;
+        _pinMoved = true;
+      });
+      await _mapController?.animateCamera(
+        CameraUpdate.newLatLngZoom(LatLng(position.latitude, position.longitude), 17),
+      );
+    } catch (_) {
+      // No fix: the map stays on the city centre and the customer places the pin.
+    }
   }
 
   // ── Use current location ──────────────────────────────────────────────────
@@ -153,6 +201,7 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
       setState(() {
         _currentLat = position.latitude;
         _currentLng = position.longitude;
+        _pinMoved = true;
       });
       _mapController?.animateCamera(
         CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
@@ -181,50 +230,77 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
   // (see the GoogleMap below) can call the same logic. Best-effort: on
   // failure (no network, no result) the pinned coordinates are still kept —
   // only the text fields are left for the customer to fill in by hand.
+  /// Counts pin moves, so a slow answer for an earlier position never overwrites the fields of the current one.
+  int _reverseSeq = 0;
+  String _lastAutoLine1 = '';
+
+  /// A "plus code" such as `7JMF+X8` is not an address a customer would write.
+  static final _plusCode = RegExp(r'^[A-Z0-9]{4,}\+[A-Z0-9]{2,}', caseSensitive: false);
+
+  static String _clean(String? s) {
+    final t = (s ?? '').trim();
+    return t.isEmpty || _plusCode.hasMatch(t) ? '' : t;
+  }
+
+  /// The phone's geocoder often returns several results for one spot, the first one sometimes sparse: take the most complete.
+  static Placemark _bestPlacemark(List<Placemark> all) {
+    int score(Placemark p) =>
+        [p.street, p.subLocality, p.locality, p.administrativeArea, p.postalCode, p.name].where((v) => _clean(v).isNotEmpty).length;
+    var best = all.first;
+    for (final p in all.take(4)) {
+      if (score(p) > score(best)) best = p;
+    }
+    return best;
+  }
+
   Future<void> _reverseGeocodeAndFillFields(double lat, double lng) async {
+    final seq = ++_reverseSeq;
     try {
       final placemarks = await placemarkFromCoordinates(lat, lng);
-      if (placemarks.isNotEmpty) {
-        final p = placemarks.first;
-        final streetBits = [p.street, p.subLocality]
-            .where((s) => s != null && s.trim().isNotEmpty)
-            .join(', ');
-        // Only overwrite the street line when it is empty or still holds
-        // the previous auto-filled value (never the customer's own text).
-        if (streetBits.isNotEmpty &&
-            (_line2Controller.text.trim().isEmpty ||
-                _line2Controller.text.trim() == _lastAutoLine2)) {
-          _line2Controller.text = streetBits;
-          _lastAutoLine2 = streetBits;
-        }
-        if ((p.locality ?? '').trim().isNotEmpty) {
-          _cityController.text = p.locality!.trim();
-        }
-        if ((p.administrativeArea ?? '').trim().isNotEmpty) {
-          _stateController.text = p.administrativeArea!.trim();
-        }
-        if ((p.postalCode ?? '').trim().isNotEmpty) {
-          _pincodeController.text = p.postalCode!.trim();
-        }
-        final area = [p.subLocality, p.locality]
-            .where((s) => s != null && s.trim().isNotEmpty)
-            .map((s) => s!.trim())
-            .toList();
-        final line = [
-          streetBits,
-          if ((p.locality ?? '').trim().isNotEmpty) p.locality!.trim(),
-          [
-            if ((p.administrativeArea ?? '').trim().isNotEmpty)
-              p.administrativeArea!.trim(),
-            if ((p.postalCode ?? '').trim().isNotEmpty) p.postalCode!.trim(),
-          ].join(' - '),
-        ].where((s) => s.isNotEmpty).join(', ');
-        if (mounted) {
-          setState(() {
-            _placeTitle = area.isNotEmpty ? area.first : 'Selected location';
-            _placeLine = line;
-          });
-        }
+      if (!mounted || seq != _reverseSeq || placemarks.isEmpty) return;
+      final p = _bestPlacemark(placemarks);
+      final streetBits = <String>[];
+      for (final v in [_clean(p.street), _clean(p.subLocality)]) {
+        if (v.isNotEmpty && !streetBits.contains(v)) streetBits.add(v);
+      }
+      final street = streetBits.join(', ');
+      // Only overwrite a line when it is empty or still holds the previous auto-filled value (never the customer's own text).
+      bool mayFill(TextEditingController c, String lastAuto) => c.text.trim().isEmpty || c.text.trim() == lastAuto;
+      if (street.isNotEmpty && mayFill(_line2Controller, _lastAutoLine2)) {
+        _line2Controller.text = street;
+        _lastAutoLine2 = street;
+      }
+      // House / building line: the building name or door number when the geocoder has one that is not just the street again.
+      final building = _clean(p.name);
+      final house = _clean(p.subThoroughfare);
+      var line1 = '';
+      if (building.isNotEmpty && building != _clean(p.postalCode) && !street.contains(building)) {
+        line1 = building;
+      } else if (house.isNotEmpty) {
+        line1 = house;
+      }
+      if (line1.isNotEmpty && mayFill(_line1Controller, _lastAutoLine1)) {
+        _line1Controller.text = line1;
+        _lastAutoLine1 = line1;
+      }
+      final city = _clean(p.locality).isNotEmpty ? _clean(p.locality) : _clean(p.subAdministrativeArea);
+      if (city.isNotEmpty) _cityController.text = city;
+      if (_clean(p.administrativeArea).isNotEmpty) _stateController.text = _clean(p.administrativeArea);
+      if (_clean(p.postalCode).isNotEmpty) _pincodeController.text = _clean(p.postalCode);
+      final area = [_clean(p.subLocality), city].where((v) => v.isNotEmpty).toList();
+      final line = [
+        street,
+        if (city.isNotEmpty) city,
+        [
+          if (_clean(p.administrativeArea).isNotEmpty) _clean(p.administrativeArea),
+          if (_clean(p.postalCode).isNotEmpty) _clean(p.postalCode),
+        ].join(' - '),
+      ].where((v) => v.isNotEmpty).join(', ');
+      if (mounted) {
+        setState(() {
+          _placeTitle = area.isNotEmpty ? area.first : 'Selected location';
+          _placeLine = line;
+        });
       }
     } catch (_) {
       // Reverse geocoding is best-effort — pinned coordinates are still set.
@@ -344,6 +420,7 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
     Future<void>.delayed(const Duration(seconds: 2), () => _skipNextReverse = false); // if the camera never moves
     _currentLat = d.lat;
     _currentLng = d.lng;
+    _pinMoved = true;
     final city = d.cityName;
     if (city.isNotEmpty) _cityController.text = city;
     if (d.state.isNotEmpty) _stateController.text = d.state;
@@ -415,11 +492,20 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
               style: SevoMap.style,
               cloudMapId: SevoMap.cloudMapId,
               initialCameraPosition: CameraPosition(target: target, zoom: 16),
-              onMapCreated: (c) => _mapController = c,
+              onMapCreated: (c) {
+                _mapController = c;
+                // GPS answered before the map existed: the first camera was the old start point, so move it now.
+                if (_currentLat != _startLat || _currentLng != _startLng) {
+                  c.moveCamera(CameraUpdate.newLatLngZoom(LatLng(_currentLat, _currentLng), 17));
+                }
+              },
               mapType: _satellite ? MapType.hybrid : MapType.normal,
               onCameraMove: (pos) {
                 _currentLat = pos.target.latitude;
                 _currentLng = pos.target.longitude;
+                if ((_currentLat - _startLat).abs() > 0.0001 || (_currentLng - _startLng).abs() > 0.0001) {
+                  _pinMoved = true;
+                }
               },
               onCameraIdle: () {
                 if (!mounted) return;
@@ -795,6 +881,12 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
   }
 
   void _goToDetails() {
+    if (!_pinMoved) {
+      // A brand-new address with the pin still on the default start point: ask for the real spot.
+      AppToast.show(context, 'Move the pin to your exact location, search for it, or use your current location.',
+          type: AppToastType.error);
+      return;
+    }
     setState(() {
       _visitedDetails = true;
       _stage = 1;

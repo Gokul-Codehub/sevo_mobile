@@ -20,11 +20,19 @@ class CartItem extends Equatable {
     this.comboKey,
     this.comboTitle,
     this.comboUnitQty = 1,
+    this.isPromotional = false,
+    this.campaignId,
   });
 
   final ServiceItem service;
   final int quantity;
   final String? customNotes;
+
+  /// A campaign offer line ("Promotions & Campaigns" from the vendor app): the same product at the campaign's special
+  /// price, one unit per order, chosen from the offer card in the cart. It is a separate line from the same product
+  /// bought normally, and [campaignId] tells the server which campaign it belongs to.
+  final bool isPromotional;
+  final int? campaignId;
 
   /// Set when this line is one of the products of a combo offer: every product
   /// of the same combo + selection shares the key, and the cart shows them
@@ -52,6 +60,8 @@ class CartItem extends Equatable {
         comboKey: comboKey,
         comboTitle: comboTitle,
         comboUnitQty: comboUnitQty,
+        isPromotional: isPromotional,
+        campaignId: campaignId,
       );
 
   Map<String, dynamic> toJson() => {
@@ -75,6 +85,8 @@ class CartItem extends Equatable {
         if (comboKey != null) 'combo_key': comboKey,
         if (comboTitle != null) 'combo_title': comboTitle,
         if (comboKey != null) 'combo_unit_qty': comboUnitQty,
+        if (isPromotional) 'is_promotional': true,
+        if (isPromotional && campaignId != null) 'campaign_id': campaignId,
       };
 
   factory CartItem.fromStorageJson(Map<String, dynamic> json) {
@@ -98,11 +110,13 @@ class CartItem extends Equatable {
       comboKey: json['combo_key']?.toString(),
       comboTitle: json['combo_title']?.toString(),
       comboUnitQty: parseInt(json['combo_unit_qty'], fallback: 1),
+      isPromotional: json['is_promotional'] == true,
+      campaignId: json['campaign_id'] == null ? null : int.tryParse(json['campaign_id'].toString()),
     );
   }
 
   @override
-  List<Object?> get props => [service, quantity, customNotes, comboKey, comboTitle, comboUnitQty];
+  List<Object?> get props => [service, quantity, customNotes, comboKey, comboTitle, comboUnitQty, isPromotional, campaignId];
 }
 
 /// Information about assigned service professional.

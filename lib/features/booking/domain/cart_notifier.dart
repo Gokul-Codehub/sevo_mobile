@@ -65,7 +65,7 @@ class CartNotifier extends Notifier<List<CartItem>> {
       return;
     }
     // A product bought on its own never merges into a combo's line (and vice versa).
-    final existingIndex = state.indexWhere((i) => i.service.id == service.id && !i.isComboLine);
+    final existingIndex = state.indexWhere((i) => i.service.id == service.id && !i.isComboLine && !i.isPromotional);
     if (existingIndex >= 0) {
       final existing = state[existingIndex];
       final updated = existing.copyWith(
@@ -134,13 +134,30 @@ class CartNotifier extends Notifier<List<CartItem>> {
     _persist();
   }
 
+  /// Adds the campaign offer line (one unit, at the campaign price [offerService] already carries). Only one offer
+  /// line is allowed per order, so any earlier one is replaced.
+  void addPromoItem(ServiceItem offerService, int campaignId) {
+    state = [
+      for (final i in state)
+        if (!i.isPromotional) i,
+      CartItem(service: offerService, quantity: 1, isPromotional: true, campaignId: campaignId),
+    ];
+    _persist();
+  }
+
+  void removePromoItems() {
+    if (!state.any((i) => i.isPromotional)) return;
+    state = [for (final i in state) if (!i.isPromotional) i];
+    _persist();
+  }
+
   void updateQuantity(int serviceId, int newQuantity) {
     if (newQuantity <= 0) {
       removeService(serviceId);
       return;
     }
     state = state.map((item) {
-      if (item.service.id == serviceId && !item.isComboLine) {
+      if (item.service.id == serviceId && !item.isComboLine && !item.isPromotional) {
         return item.copyWith(quantity: newQuantity);
       }
       return item;
@@ -154,13 +171,13 @@ class CartNotifier extends Notifier<List<CartItem>> {
   void replaceLine(int serviceId, ServiceItem service, int quantity) {
     state = [
       for (final i in state)
-        if (i.service.id == serviceId && !i.isComboLine) i.copyWith(service: service, quantity: quantity) else i,
+        if (i.service.id == serviceId && !i.isComboLine && !i.isPromotional) i.copyWith(service: service, quantity: quantity) else i,
     ];
     _persist();
   }
 
   void removeService(int serviceId) {
-    state = state.where((item) => item.service.id != serviceId || item.isComboLine).toList();
+    state = state.where((item) => item.service.id != serviceId || item.isComboLine || item.isPromotional).toList();
     AppLogger.d('[P0-CART]',
         'CART_REMOVE: serviceId=$serviceId, cartLength=${state.length}, items=${state.map((i) => "${i.service.title}:${i.service.id}").toList()}');
     _persist();

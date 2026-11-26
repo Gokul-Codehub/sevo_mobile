@@ -1,3 +1,4 @@
+import '../../../core/foundation/crash_reporting.dart';
 import '../../catalog/data/pack_label.dart';
 import 'dart:typed_data';
 import 'package:decimal/decimal.dart';
@@ -12,7 +13,7 @@ import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
 import '../../booking/domain/booking_models.dart' show CartItem;
-import '../../booking/domain/cart_notifier.dart' show cartProvider;
+import '../../booking/domain/cart_notifier.dart' show cartProvider, isUserAuthenticatedProvider;
 import '../../booking/domain/marketplace_cart.dart';
 import '../../payment/domain/payment_models.dart' show PaymentOrder;
 import 'marketplace_online_payment.dart';
@@ -103,7 +104,12 @@ class MarketplaceQuote {
     this.tierLabel = '',
     this.pricingError = '',
     this.distanceKm,
+    this.offers = const [],
   });
+
+  /// The campaign offers ("Promotions & Campaigns" set in the vendor app) the server lists for this cart, each marked
+  /// with whether the cart qualifies yet. Empty when no campaign is running.
+  final List<PromoOffer> offers;
 
   /// The items' total before delivery and coupon (`subtotal`). Null on an older server.
   final Decimal? subtotal;
@@ -152,6 +158,94 @@ class MarketplaceQuote {
       tierLabel: (data['tier_label'] ?? '').toString(),
       pricingError: (data['pricing_error'] ?? '').toString(),
       distanceKm: double.tryParse((data['delivery_distance_km'] ?? '').toString()),
+      offers: PromoOffer.listFrom(data['promotion']),
+    );
+  }
+}
+
+/// One running campaign offer as the server describes it in the quote's `promotion` block: a product at a special price
+/// that unlocks once the eligible spend reaches [threshold]. The server decides everything; the app only displays it.
+class PromoOffer {
+  const PromoOffer({
+    required this.campaignId,
+    required this.productId,
+    required this.title,
+    required this.price,
+    required this.threshold,
+    required this.eligibleSubtotal,
+    required this.amountNeeded,
+    required this.progress,
+    required this.qualified,
+    required this.available,
+    this.packSize = '',
+    this.imageUrl,
+    this.reason = '',
+  });
+
+  final int campaignId;
+  final int productId;
+  final String title;
+  final String packSize;
+  final String? imageUrl;
+
+  /// The offer price of the one unit.
+  final Decimal price;
+  final Decimal threshold;
+  final Decimal eligibleSubtotal;
+  final Decimal amountNeeded;
+
+  /// 0-100.
+  final int progress;
+  final bool qualified;
+
+  /// False when the offer product is out of stock.
+  final bool available;
+
+  /// A reason the offer cannot be used here other than "spend more" (for example another warehouse), if any.
+  final String reason;
+
+  String get name => packSize.isEmpty ? title : '$title - $packSize';
+
+  static List<PromoOffer> listFrom(Object? raw) {
+    if (raw is! Map || raw['has_active_campaign'] != true) return const [];
+    final campaigns = raw['campaigns'];
+    final entries = campaigns is List && campaigns.isNotEmpty ? campaigns : [raw];
+    return [for (final e in entries) ?_tryParse(e)];
+  }
+
+  static PromoOffer? _tryParse(Object? e) {
+    if (e is! Map) return null;
+    final c = e['campaign'];
+    if (c is! Map) return null;
+    final p = c['product'];
+    if (p is! Map) return null;
+    final campaignId = int.tryParse((c['id'] ?? '').toString());
+    final productId = int.tryParse((p['id'] ?? '').toString());
+    if (campaignId == null || productId == null) return null;
+    Decimal d(Object? v, Decimal fallback) => Decimal.tryParse((v ?? '').toString()) ?? fallback;
+    final threshold = d(e['min_eligible_subtotal'] ?? c['min_eligible_subtotal'], Decimal.fromInt(500));
+    final eligible = d(e['eligible_subtotal'], Decimal.zero);
+    final needed = e['amount_needed'] != null
+        ? d(e['amount_needed'], Decimal.zero)
+        : (threshold > eligible ? threshold - eligible : Decimal.zero);
+    final reasons = e['rejection_reasons'];
+    final reason = reasons is List
+        ? reasons.map((r) => r.toString()).firstWhere((r) => !r.startsWith('Add'), orElse: () => '')
+        : '';
+    return PromoOffer(
+      campaignId: campaignId,
+      productId: productId,
+      title: (p['title'] ?? 'Offer item').toString(),
+      packSize: (p['pack_size'] ?? '').toString(),
+      imageUrl: (p['image_url'] ?? '').toString().isEmpty ? null : p['image_url'].toString(),
+      price: d(c['promotional_price'], Decimal.one),
+      threshold: threshold,
+      eligibleSubtotal: eligible,
+      amountNeeded: needed,
+      progress: (int.tryParse((e['progress_percentage'] ?? '0').toString().split('.').first) ?? 0).clamp(0, 100),
+      qualified: e['is_qualified'] == true,
+      available: p['is_available'] != false,
+      reason: reason,
     );
   }
 }
@@ -635,7 +729,13 @@ class GroceryOrdersRepository {
         () => api.post(
           '/orders/marketplace/checkout/',
           data: checkout.toJson(),
-          options: Options(headers: {'Idempotency-Key': checkout.idempotencyKey}),
+          // Placing an order reserves stock and tells the sellers, so it may take longer than an ordinary read: give it a
+          // full minute instead of the app's usual 20 s (an order that is placed while the app gives up leaves the cart full).
+          options: Options(
+            headers: {'Idempotency-Key': checkout.idempotencyKey},
+            receiveTimeout: const Duration(seconds: 60),
+            sendTimeout: const Duration(seconds: 60),
+          ),
         ),
       );
       return ResponseNormalizer.extract(response, (data) {
@@ -648,6 +748,14 @@ class GroceryOrdersRepository {
     } on Exception catch (e) {
       return Failure(_err(e));
     }
+  }
+
+  /// Orders this customer placed after [since]. Used when the checkout answer was lost (timeout, bad connection): the
+  /// order may well have been placed, and the app must not leave the customer looking at a full cart.
+  Future<List<GroceryOrder>> recentOrdersSince(DateTime since) async {
+    final r = await myOrders();
+    if (r is! Success<List<GroceryOrder>>) return const [];
+    return [for (final o in r.data) if (o.createdAt != null && o.createdAt!.isAfter(since)) o];
   }
 
   /// The server's price for these items right now (`POST /api/carts/marketplace/quote/`). Does not touch the saved
@@ -750,13 +858,26 @@ class GroceryOrdersRepository {
   /// `GET /api/orders/my/` - every order family merged; only the grocery (marketplace) ones are kept.
   Future<Result<List<GroceryOrder>>> myOrders() async {
     try {
-      final response = await api.get('/orders/my/');
+      final response = await api.get('/orders/my/', queryParameters: const {'type': 'marketplace'});
       return ResponseNormalizer.extract(response, (data) {
         final list = data is List ? data : (data is Map && data['results'] is List ? data['results'] as List : const []);
-        return [
-          for (final o in list)
-            if (o is Map && o['order_type'] == 'marketplace') ?GroceryOrder.tryParse(o),
-        ];
+        final orders = <GroceryOrder>[];
+        var dropped = 0;
+        for (final o in list) {
+          if (o is! Map || o['order_type'] != 'marketplace') continue;
+          final parsed = GroceryOrder.tryParse(o);
+          if (parsed == null) {
+            dropped++;
+          } else {
+            orders.add(parsed);
+          }
+        }
+        // Orders that could not be read were silently left out of the list; tell Crashlytics so a data-shape bug is
+        // seen by us instead of showing up as "my order is missing".
+        if (dropped > 0) {
+          CrashReporting.instance.recordNonFatal(StateError('myOrders: $dropped of ${list.length} orders could not be parsed'));
+        }
+        return orders;
       });
     } on Exception catch (e) {
       return Failure(_err(e));
@@ -985,8 +1106,18 @@ final storeHoursProvider = FutureProvider.autoDispose<StoreHours?>(
   (ref) => ref.read(groceryOrdersRepositoryProvider).operatingHours(),
 );
 
-final groceryOrdersProvider = FutureProvider.autoDispose<List<GroceryOrder>>((ref) async {
-  final r = await ref.watch(groceryOrdersRepositoryProvider).myOrders();
+/// The customer's marketplace orders. Kept alive so coming back to Bookings / Orders paints the last list at once (a
+/// background refresh follows); it is rebuilt when the customer signs in or out so one account never sees another's list.
+/// A failed fetch is retried once quietly before the error is reported.
+final groceryOrdersProvider = FutureProvider<List<GroceryOrder>>((ref) async {
+  final signedIn = ref.watch(isUserAuthenticatedProvider);
+  if (!signedIn) return const <GroceryOrder>[];
+  final repo = ref.watch(groceryOrdersRepositoryProvider);
+  var r = await repo.myOrders();
+  if (r is Failure<List<GroceryOrder>>) {
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    r = await repo.myOrders();
+  }
   return switch (r) {
     Success(:final data) => data,
     Failure(:final error) => throw error,

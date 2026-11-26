@@ -16,6 +16,7 @@ import '../../../../shared/widgets/common_widgets.dart';
 import '../../../catalog/data/marketplace_catalog_repository.dart';
 import '../../../catalog/domain/catalog_models.dart';
 import '../../../catalog/domain/catalog_providers.dart';
+import '../../../catalog/presentation/screens/combo_offers_screen.dart' show ComboOfferCard;
 import '../../../catalog/presentation/widgets/product_card.dart';
 import '../../data/home_studio_repository.dart';
 import '../../data/homepage_repository.dart';
@@ -212,6 +213,8 @@ class StudioSectionView extends ConsumerWidget {
         return _spaced(_FestivalShowcase(section: section, pageKey: pageKey));
       case 'offers_rail':
         return _spaced(OffersRail(section: section));
+      case 'combo_offers':
+        return _spaced(_ComboOffers(section: section));
       case 'tabbed_showcase':
         return _spaced(TabbedShowcase(section: section, pageKey: pageKey));
       case 'bestseller_tiles':
@@ -687,6 +690,127 @@ class _GroceryDriven extends ConsumerWidget {
           : '',
     );
     return GrocerySectionResolver(section: mapped);
+  }
+}
+
+// ───────────────────────── combo offers ─────────────────────────
+
+/// "Combo Offers": the Seller Hub combo (basket) cards on Home, as a swipeable rail or a 2-column grid (admin picks in
+/// the section's Layout setting). Uses the same card as the Combo Offers page; "See all" opens that page.
+class _ComboOffers extends ConsumerWidget {
+  const _ComboOffers({required this.section});
+
+  final StudioSection section;
+
+  static const double _extra = 140; // the card's info panel under its square-ish photo (same rule as the full page)
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(marketplaceBasketsProvider);
+    final limit = section.intSetting('limit', 8).clamp(2, 40);
+    final title = section.title.isNotEmpty ? section.title : 'Combo Offers';
+    final subtitle = (section.settings['subtitle'] ?? '').toString().trim();
+    final grid = (section.settings['layout'] ?? 'rail').toString() == 'grid';
+
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StudioTitle(
+                  text: title,
+                  imageUrl: section.titleImage,
+                  font: section.titleFont,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.swatch1A1A1A),
+                ),
+                if (subtitle.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  ),
+              ],
+            ),
+          ),
+          if (section.flag('see_all', fallback: true))
+            TextButton(
+              onPressed: () => context.push('/baskets'),
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              child: const Text('See all', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF15803D))),
+            ),
+        ],
+      ),
+    );
+
+    return async.when(
+      skipLoadingOnReload: true,
+      loading: () => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              Expanded(child: ShimmerBox(height: 230, borderRadius: 20)),
+              SizedBox(width: 10),
+              Expanded(child: ShimmerBox(height: 230, borderRadius: 20)),
+            ]),
+          ),
+        ],
+      ),
+      // A failed load hides the section instead of showing an error in the middle of Home.
+      error: (_, __) => const SizedBox.shrink(),
+      data: (all) {
+        final list = all.take(limit).toList();
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            if (grid)
+              LayoutBuilder(builder: (context, c) {
+                const pad = 16.0;
+                const gap = 10.0;
+                final cell = (c.maxWidth - pad * 2 - gap) / 2;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: pad),
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisExtent: cell + _extra,
+                      crossAxisSpacing: gap,
+                      mainAxisSpacing: gap,
+                    ),
+                    itemCount: list.length,
+                    itemBuilder: (_, i) => ComboOfferCard(key: ValueKey('combo-${list[i].id}'), basket: list[i]),
+                  ),
+                );
+              })
+            else
+              LayoutBuilder(builder: (context, c) {
+                // About 2.2 cards visible so the next one peeks in and the rail is obviously swipeable.
+                final w = ((c.maxWidth - 16) / 2.2).clamp(140.0, 200.0);
+                return SizedBox(
+                  height: w + _extra,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (_, i) => SizedBox(width: w, child: ComboOfferCard(key: ValueKey('combo-${list[i].id}'), basket: list[i])),
+                  ),
+                );
+              }),
+          ],
+        );
+      },
+    );
   }
 }
 

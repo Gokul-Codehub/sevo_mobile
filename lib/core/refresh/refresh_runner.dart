@@ -10,12 +10,13 @@ import '../../shared/utils/app_toast.dart';
 ///   (8 s by default), whichever comes first - a slow request never keeps the spinner up for a minute.
 ///   Jobs that are still running carry on in the background and update the screen when they land.
 /// * Nothing is cleared first: the screen keeps showing the last data while it refreshes.
-/// * If something failed or was too slow, the customer is told ("showing your last data") instead of the
-///   refresh silently doing nothing.
+/// * A job that fails is retried once, after a short pause (a flaky mobile connection often succeeds the second
+///   time). If it still fails, the screen simply keeps its last data: the customer is NEVER shown an error toast
+///   for a refresh (it is not actionable and only worries people).
 class RefreshRunner {
   const RefreshRunner._();
 
-  static const Duration defaultLimit = Duration(seconds: 8);
+  static const Duration defaultLimit = Duration(seconds: 12);
   static const String failedMessage = "Couldn't refresh fully. Showing your last data.";
 
   /// Returns true when every job finished successfully inside [limit].
@@ -23,7 +24,7 @@ class RefreshRunner {
     BuildContext context,
     List<Future<void> Function()> jobs, {
     Duration limit = defaultLimit,
-    bool quiet = false,
+    bool quiet = true,
   }) async {
     var failed = false;
     var timedOut = false;
@@ -33,7 +34,13 @@ class RefreshRunner {
           try {
             await job();
           } catch (_) {
-            failed = true;
+            // One quiet retry before giving up.
+            try {
+              await Future<void>.delayed(const Duration(milliseconds: 700));
+              await job();
+            } catch (_) {
+              failed = true;
+            }
           }
         }(),
     ];

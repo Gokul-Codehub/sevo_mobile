@@ -2,6 +2,7 @@ import '../domain/reorder.dart';
 import '../../../core/refresh/refresh_runner.dart';
 import '../../booking/presentation/widgets/book_again_actions.dart';
 import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,9 @@ import '../../../shared/utils/date_utils.dart';
 import '../../../shared/widgets/state_widgets.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../data/grocery_orders_repository.dart';
+import '../../tracking/data/tracking_service.dart';
+import '../../tracking/domain/tracking_models.dart';
+import '../../tracking/presentation/widgets/order_live_map.dart';
 import 'order_invoices_card.dart';
 import 'order_returns.dart';
 
@@ -43,14 +47,17 @@ Color _stageColor(OrderStage s) => switch (s) {
     };
 
 class _StatusChip extends StatelessWidget {
-  const _StatusChip(this.stage, {this.takeaway = false});
+  const _StatusChip(this.stage, {this.takeaway = false, this.label});
   final OrderStage stage;
   final bool takeaway;
+
+  /// Replaces the stage's own title (the live tracker says "Arrived" while the order is still "On the way").
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     final c = _stageColor(stage);
-    final label = stageTitleFor(stage, takeaway: takeaway);
+    final label = this.label ?? stageTitleFor(stage, takeaway: takeaway);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
@@ -84,8 +91,7 @@ class _StatusChip extends StatelessWidget {
 
 /// Pull-to-refresh for the orders list: waits for the new list (never longer than the shared limit).
 Future<void> _reloadOrders(BuildContext context, WidgetRef ref) {
-  ref.invalidate(groceryOrdersProvider);
-  return RefreshRunner.run(context, [() => ref.read(groceryOrdersProvider.future)]);
+  return RefreshRunner.run(context, [() => ref.refresh(groceryOrdersProvider.future)]);
 }
 
 /// Profile -> My grocery orders. Active / Delivered / Cancelled, each order with a live progress bar.
@@ -107,13 +113,18 @@ class _GroceryOrdersScreenState extends ConsumerState<GroceryOrdersScreen> with 
     // screen) every 10 s while any order is still in flight.
     _poll = Timer.periodic(const Duration(seconds: 10), (_) {
       final all = ref.read(groceryOrdersProvider).valueOrNull;
-      if (mounted && (all == null || all.any((o) => o.isActive))) ref.invalidate(groceryOrdersProvider);
+      // Never restart a load that is still running (a slow server would otherwise never finish).
+      if (mounted && !ref.read(groceryOrdersProvider).isLoading && (all == null || all.any((o) => o.isActive))) {
+        ref.invalidate(groceryOrdersProvider);
+      }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) ref.invalidate(groceryOrdersProvider);
+    if (state == AppLifecycleState.resumed && mounted && !ref.read(groceryOrdersProvider).isLoading) {
+      ref.invalidate(groceryOrdersProvider);
+    }
   }
 
   @override
@@ -252,7 +263,7 @@ class _OrderCardState extends ConsumerState<OrderCard> {
                   height: 44,
                   child: o.items.first.image == null
                       ? Container(color: AppColors.surfaceVariant, child: const Icon(Icons.shopping_basket_outlined, size: 20, color: AppColors.textSecondary))
-                      : Image.network(o.items.first.image!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
+                      : CachedNetworkImage(imageUrl: o.items.first.image!, fit: BoxFit.cover, memCacheWidth: 140, errorWidget: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -454,6 +465,23 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(groceryOrderProvider(widget.orderNumber));
+    // Live status: the order is re-read at once whenever the live tracker's status changes (it used to wait for the
+    // next 10-second refresh, so this page lagged behind the tracking screen), and "Arrived" is shown as soon as the
+    // tracker says the rider is at the door.
+    final current = async.valueOrNull;
+    final tracked = current != null &&
+        current.isActive &&
+        (current.stage == OrderStage.outForDelivery || (current.rider != null && !current.takeaway && !current.cancellationPending));
+    var arrived = false;
+    if (tracked) {
+      final args = TrackingArgs(identifier: widget.orderNumber, trackingToken: null);
+      ref.listen<TrackingUpdate>(trackingProvider(args), (prev, next) {
+        if (next.status.isNotEmpty && next.status != prev?.status) {
+          ref.invalidate(groceryOrderProvider(widget.orderNumber));
+        }
+      });
+      arrived = current.stage == OrderStage.outForDelivery && ref.watch(trackingProvider(args)).hasArrived;
+    }
     return GroceryTheme(
       child: Scaffold(
         backgroundColor: _page,
@@ -470,7 +498,7 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
                   return RefreshRunner.run(context, [() => ref.read(groceryOrderProvider(widget.orderNumber).future)]);
                 },
                 child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-                  _Header(order: o),
+                  _Header(order: o, arrived: arrived),
                   const SizedBox(height: 12),
                   if (o.isTakeaway && o.stage != OrderStage.cancelled) _TakeawayCard(order: o),
                   if (o.showOtp) _OtpCard(otp: o.deliveryOtp!),
@@ -478,8 +506,8 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
                   // store), not only once the order is out for delivery. The server only sends a rider when tracking is allowed.
                   if (o.stage == OrderStage.outForDelivery ||
                       (o.rider != null && !o.cancellationPending && o.isActive && !o.takeaway))
-                    _RiderCard(order: o),
-                  if (o.stage != OrderStage.cancelled) _ProgressCard(order: o) else _CancelledCard(order: o),
+                    _RiderCard(order: o, arrived: arrived),
+                  if (o.stage != OrderStage.cancelled) _ProgressCard(order: o, arrived: arrived) else _CancelledCard(order: o),
                   if (o.sellerLines.length > 1) _SellerLinesCard(lines: o.sellerLines),
                   _ItemsCard(order: o),
                   if (o.stage == OrderStage.delivered) OrderInvoicesCard(orderNumber: o.orderNumber),
@@ -546,8 +574,9 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.order});
+  const _Header({required this.order, this.arrived = false});
   final GroceryOrder order;
+  final bool arrived;
 
   @override
   Widget build(BuildContext context) {
@@ -558,8 +587,8 @@ class _Header extends StatelessWidget {
         FadeSlideIn(
           child: Wrap(spacing: 8, runSpacing: 6, children: [
             BounceOnChange(
-              value: o.stage,
-              child: _StatusChip(o.stage, takeaway: o.isTakeaway),
+              value: '${o.stage}|$arrived',
+              child: _StatusChip(o.stage, takeaway: o.isTakeaway, label: arrived ? 'Arrived' : null),
             ),
             if (o.paymentStatus.isNotEmpty)
               Container(
@@ -695,8 +724,9 @@ class _TakeawayCard extends StatelessWidget {
 }
 
 class _RiderCard extends StatelessWidget {
-  const _RiderCard({required this.order});
+  const _RiderCard({required this.order, this.arrived = false});
   final GroceryOrder order;
+  final bool arrived;
 
   @override
   Widget build(BuildContext context) {
@@ -711,7 +741,9 @@ class _RiderCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(r?.name ?? 'Delivery Partner', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
               Text(
-                order.stage == OrderStage.outForDelivery
+                arrived
+                    ? 'Arrived at your doorstep - share the delivery code'
+                    : order.stage == OrderStage.outForDelivery
                     ? (eta != null ? 'Arriving in about $eta min' : ((r?.live ?? false) ? 'On the way to you' : 'Waiting for the rider location'))
                     : 'Partner assigned - heading to the store to pick up your order',
                 style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
@@ -726,27 +758,40 @@ class _RiderCard extends StatelessWidget {
             ),
         ]),
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.navy),
-            onPressed: () => context.push('/track/${order.orderNumber}'),
-            icon: const Icon(Icons.map_outlined, size: 18),
-            label: const Text('Track live on map'),
+        // Live map right here while the order is out for delivery (tap it for the full-screen tracker); before the
+        // rider leaves there is nothing to show on a map yet, so the button stays.
+        if (order.stage == OrderStage.outForDelivery)
+          OrderLiveMap(orderNumber: order.orderNumber)
+        else
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.navy),
+              onPressed: () => context.push('/track/${order.orderNumber}'),
+              icon: const Icon(Icons.map_outlined, size: 18),
+              label: const Text('Track live on map'),
+            ),
           ),
-        ),
       ]),
     );
   }
 }
 
 class _ProgressCard extends StatelessWidget {
-  const _ProgressCard({required this.order});
+  const _ProgressCard({required this.order, this.arrived = false});
   final GroceryOrder order;
+  final bool arrived;
 
   @override
   Widget build(BuildContext context) {
-    final stages = order.stages;
+    // While the rider is at the door the "On the way" step reads "Arrived" (same as the live tracker).
+    final stages = [
+      for (final st in order.stages)
+        if (arrived && st.stage == OrderStage.outForDelivery)
+          StageInfo(st.stage, 'Arrived', 'Your delivery partner has arrived - share the delivery code', Icons.home_outlined)
+        else
+          st,
+    ];
     final current = order.stepIndex;
     return _Card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -996,7 +1041,7 @@ class _ItemsCard extends StatelessWidget {
                   height: 44,
                   child: i.image == null
                       ? Container(color: AppColors.surfaceVariant, child: const Icon(Icons.shopping_basket_outlined, size: 20, color: AppColors.textSecondary))
-                      : Image.network(i.image!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
+                      : CachedNetworkImage(imageUrl: i.image!, fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
                 ),
               ),
               const SizedBox(width: 12),

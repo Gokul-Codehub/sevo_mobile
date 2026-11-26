@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/navigation/safe_back.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
@@ -414,10 +415,11 @@ class _AppShellState extends ConsumerState<AppShell> {
           ),
         ),
         child: ClipOval(
-          child: Image.network(
-            avatarUrl,
+          child: CachedNetworkImage(
+            imageUrl: avatarUrl,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Icon(
+            memCacheWidth: 96,
+            errorWidget: (_, __, ___) => Icon(
               Icons.person_outline_rounded,
               size: 16,
               color: on,

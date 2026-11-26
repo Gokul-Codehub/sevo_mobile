@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../features/booking/domain/booking_status.dart';
+import '../../core/errors/friendly_message.dart';
 import '../theme/app_colors.dart';
 import 'motion.dart';
 import 'status_page.dart';
@@ -367,14 +368,16 @@ class ErrorStateWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lower = message.toLowerCase();
+    // Whatever the caller passed (often `error.toString()`), the customer only ever sees plain wording.
+    final friendly = FriendlyMessage.polish(message);
+    final lower = friendly.toLowerCase();
     final offline = lower.contains('internet') || lower.contains('network') || lower.contains('connection');
     return FadeSlideIn(
       child: StatusPage(
         kind: offline ? StatusKind.noInternet : StatusKind.error,
         compact: true,
         title: offline ? 'No internet connection' : 'Something went wrong',
-        message: offline ? 'Please check your network' : message,
+        message: offline ? 'Please check your network' : friendly,
         actionLabel: 'Try again',
         onAction: onRetry,
       ),

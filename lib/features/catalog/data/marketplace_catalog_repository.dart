@@ -597,40 +597,69 @@ class MarketplaceCatalogRepository {
     String? search,
     int page = 1,
     int pageSize = 60,
+    // Fetch EVERY page (100 per request, at most 10) and group the variants once over the whole list. A department
+    // screen used to read only the first 60 products (sorted by name), so anything after that - and a product whose
+    // sizes fell on both sides of the 60 mark - was simply missing in the app while the website showed it.
+    bool allPages = false,
   }) async {
     try {
       final zone = await warehouseResolver?.call() ?? const DeliveryZone.unknown();
       if (zone.status == DeliveryZoneStatus.unserviceable) {
         return Success(MarketplaceProductPage(products: const [], count: 0, page: page, totalPages: 1));
       }
-      final response = await api.get('/marketplace/products/', queryParameters: {
-        if (zone.warehouseId != null) 'warehouse_id': zone.warehouseId,
-        if (categoryId != null) 'category_id': categoryId,
-        if (categorySlug != null && categorySlug.isNotEmpty) 'category_slug': categorySlug,
-        if (search != null && search.isNotEmpty) 'search': search,
-        'page': page,
-        'page_size': pageSize,
-      });
+
       // This proxy passes the vendor's raw paginated shape straight through
-      // (no {success, data} envelope) — see marketplace_views.py's
+      // (no {success, data} envelope) - see marketplace_views.py's
       // MarketplaceProductListView, which returns `result["data"]` as the
       // whole response body.
-      final dynamic body = response.data;
-      final map = body is Map ? Map<String, dynamic>.from(body) : <String, dynamic>{};
-      final rawResults = map['results'];
-      final products = rawResults is List
-          ? rawResults
-              .whereType<Map>()
-              .map((m) => MarketplaceProduct.fromJson(Map<String, dynamic>.from(m)))
-              .where((p) => p.title.isNotEmpty)
-              .toList()
-          : <MarketplaceProduct>[];
-      return Success(MarketplaceProductPage(
-        products: _collapseVariantGroups(products),
-        count: int.tryParse(map['count']?.toString() ?? '') ?? products.length,
-        page: int.tryParse(map['page']?.toString() ?? '') ?? page,
-        totalPages: int.tryParse(map['total_pages']?.toString() ?? '') ?? 1,
-      ));
+      Future<({List<MarketplaceProduct> products, Map<String, dynamic> meta})> fetch(int pg, int size) async {
+        final response = await api.get('/marketplace/products/', queryParameters: {
+          if (zone.warehouseId != null) 'warehouse_id': zone.warehouseId,
+          if (categoryId != null) 'category_id': categoryId,
+          if (categorySlug != null && categorySlug.isNotEmpty) 'category_slug': categorySlug,
+          if (search != null && search.isNotEmpty) 'search': search,
+          'page': pg,
+          'page_size': size,
+        });
+        final dynamic body = response.data;
+        final map = body is Map ? Map<String, dynamic>.from(body) : <String, dynamic>{};
+        final rawResults = map['results'];
+        final products = rawResults is List
+            ? rawResults
+                .whereType<Map>()
+                .map((m) => MarketplaceProduct.fromJson(Map<String, dynamic>.from(m)))
+                .where((p) => p.title.isNotEmpty)
+                .toList()
+            : <MarketplaceProduct>[];
+        return (products: products, meta: map);
+      }
+
+      if (!allPages) {
+        final r = await fetch(page, pageSize);
+        return Success(MarketplaceProductPage(
+          products: _collapseVariantGroups(r.products),
+          count: int.tryParse(r.meta['count']?.toString() ?? '') ?? r.products.length,
+          page: int.tryParse(r.meta['page']?.toString() ?? '') ?? page,
+          totalPages: int.tryParse(r.meta['total_pages']?.toString() ?? '') ?? 1,
+        ));
+      }
+
+      final first = await fetch(1, 100);
+      final all = <MarketplaceProduct>[...first.products];
+      var totalPages = int.tryParse(first.meta['total_pages']?.toString() ?? '') ?? 1;
+      if (totalPages < 1) totalPages = 1;
+      if (totalPages > 10) totalPages = 10;
+      if (totalPages > 1) {
+        final rest = await Future.wait([for (var pg = 2; pg <= totalPages; pg++) fetch(pg, 100)]);
+        for (final r in rest) {
+          all.addAll(r.products);
+        }
+      }
+      // The same product can never appear twice (pages are fetched at slightly different moments).
+      final seen = <int>{};
+      final unique = [for (final p in all) if (seen.add(p.id)) p];
+      final collapsed = _collapseVariantGroups(unique);
+      return Success(MarketplaceProductPage(products: collapsed, count: collapsed.length, page: 1, totalPages: 1));
     } on Exception catch (e) {
       return Failure(_toError(e));
     }
@@ -913,7 +942,8 @@ final deliveryPointProvider = Provider<DeliveryPoint>((ref) {
   final signedIn = ref.watch(isUserAuthenticatedProvider);
   final address = signedIn ? ref.watch(selectedAddressProvider) : null;
   if (address != null) {
-    final line = address.addressLine1.isNotEmpty ? address.addressLine1 : address.city;
+    final full = address.formattedAddress;
+    final line = full.isNotEmpty ? full : address.city;
     return DeliveryPoint(
       lat: address.latitude,
       lng: address.longitude,
@@ -926,7 +956,9 @@ final deliveryPointProvider = Provider<DeliveryPoint>((ref) {
   return DeliveryPoint(
     lat: loc.latitude,
     lng: loc.longitude,
-    label: loc.hasLocation ? loc.address : '',
+    label: !loc.hasLocation
+        ? ''
+        : (loc.pincode.isNotEmpty && !loc.address.contains(loc.pincode) ? '${loc.address} - ${loc.pincode}' : loc.address),
     pincode: loc.pincode,
   );
 });
@@ -1057,7 +1089,22 @@ final marketplaceHomeSectionsProvider = Provider.autoDispose<List<MarketplaceHom
 final marketplaceProductsByCategoryProvider =
     FutureProvider.autoDispose.family<MarketplaceProductPage, int>((ref, categoryId) async {
   final repo = ref.watch(marketplaceCatalogRepositoryProvider);
-  final result = await repo.getProducts(categoryId: categoryId, pageSize: 60);
+  final result = await repo.getProducts(categoryId: categoryId, allPages: true);
+  switch (result) {
+    case Success(:final data):
+      return data;
+    case Failure():
+      return MarketplaceProductPage.empty;
+  }
+});
+
+/// The first page of one department's products, for Home's horizontal strips. A strip shows only a handful of cards,
+/// so it must NOT fetch the whole department the way the browse screens do ([marketplaceProductsByCategoryProvider]
+/// loads every page): that made Home download every product of every department.
+final marketplaceHomeStripProvider =
+    FutureProvider.autoDispose.family<MarketplaceProductPage, int>((ref, categoryId) async {
+  final repo = ref.watch(marketplaceCatalogRepositoryProvider);
+  final result = await repo.getProducts(categoryId: categoryId, pageSize: 24);
   switch (result) {
     case Success(:final data):
       return data;

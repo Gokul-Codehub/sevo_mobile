@@ -23,8 +23,11 @@ class ApiClient {
     _dio = Dio(
       BaseOptions(
         baseUrl: Env.mediaBaseUrl,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 30),
+        // Shorter than before (was 30 s each): a stalled request now fails after 10 / 20 s, so the retry interceptor
+        // (0.5 s, 1.5 s, 4.5 s back-offs) gets a real chance instead of one request hanging for half a minute.
+        // Uploads keep 30 s of send time. The remote settings (applyTimeouts) can still override all three.
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 20),
         sendTimeout: const Duration(seconds: 30),
         headers: const {
           'Content-Type': 'application/json',

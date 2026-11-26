@@ -38,7 +38,7 @@ extension SearchModeX on SearchMode {
 // ── Text helpers ────────────────────────────────────────────────────────────
 
 /// What gets sent to the server: trimmed, spaces collapsed, "a/c" -> "ac",
-/// stray symbols removed (a "/" in the query makes the API answer with an
+/// stray symbols removed (letters of every language stay, so a search typed in Tamil, Telugu or Kannada reaches the server) (a "/" in the query makes the API answer with an
 /// HTML 404 page).
 String normalizeQuery(String raw) {
   var s = raw.trim();
@@ -46,7 +46,8 @@ String normalizeQuery(String raw) {
     RegExp(r'([A-Za-z])[/.]([A-Za-z])'),
     (m) => '${m[1]}${m[2]}',
   );
-  s = s.replaceAll(RegExp(r"[^A-Za-z0-9 &'\-]"), ' ');
+  // Letters of any language are kept (Tamil, Telugu, Kannada ...); only symbols are removed.
+  s = s.replaceAll(RegExp(r"[^\p{L}\p{M}\p{N} &'\-]", unicode: true), ' ');
   return s.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
@@ -227,7 +228,7 @@ final searchSuggestionsProvider = FutureProvider.autoDispose
 
   final api = ref.watch(apiClientProvider);
   try {
-    final response = await api.get('/search/suggestions/', queryParameters: {'q': q});
+    final response = await api.get('/search/suggestions/', queryParameters: {'q': q, 'scope': p.mode.wire});
     final body = response.data;
     final data = body is Map ? (body['data'] ?? body) : null;
     if (data is Map) {
@@ -508,6 +509,8 @@ ServiceItem _productFromEntity(SearchEntity e) {
   );
 }
 
+final _sizeWord = RegExp(r'^\d+(?:\.\d+)?(?:g|gm|gms|gram|grams|kg|kgs|ml|l|ltr|litre|litres|pcs|pc|pack)?$');
+
 String _stem(String w) => w.length > 3 && w.endsWith('s') ? w.substring(0, w.length - 1) : w;
 
 bool _wordMatches(String q, String w) {
@@ -524,9 +527,13 @@ bool _wordMatches(String q, String w) {
 /// name, brand or category — allowing plurals and small typos
 /// ("cookie", "biscut" -> biscuits).
 bool entityMatchesQuery(SearchEntity e, String query) {
-  final qs = query.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 2).toList();
+  var qs = query.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 2).toList();
+  // A size typed with the name ("idly batter 1kg", "oil 500 ml") picks a variant; it must not hide the product whose
+  // own record says "500 g" or nothing, so sizes are left out of the name check.
+  final realWords = qs.where((w) => !_sizeWord.hasMatch(w)).toList();
+  if (realWords.isNotEmpty) qs = realWords;
   if (qs.isEmpty) return true;
-  final words = '${e.title} ${e.subtitle}'
+  final words = '${e.title} ${e.subtitle} ${e.packLabel ?? ''}'
       .toLowerCase()
       .split(RegExp(r'[^a-z0-9]+'))
       .where((w) => w.isNotEmpty)
@@ -594,6 +601,15 @@ class SearchPager extends StateNotifier<SearchPageState> {
   bool _strictSvc = false;
   final _seenTitles = <String>{};
 
+  /// The server understood the typed word as another word (a Tamil / Telugu / Kannada / Hindi word, in its own script or in
+  /// English letters, "thakkali" -> tomato). The hits then do not contain the typed letters, so the name check below must
+  /// not throw them away.
+  bool _synonymApplied = false;
+
+  /// Groceries: the page just read had no real match (only filler), and how many such pages came in a row.
+  bool _pageHadNoMatch = false;
+  int _emptyPages = 0;
+
   Future<void> retry() {
     _seenTitles.clear();
     _strict = false;
@@ -615,7 +631,9 @@ class SearchPager extends StateNotifier<SearchPageState> {
     try {
       final response = await _api.get(
         '/search/results/',
-        queryParameters: {'q': query, 'page': page, 'page_size': _pageSize},
+        // `scope` makes the server return only this tab's kind of hits (products for Groceries; categories, services,
+        // packages and vehicles for Services), so a page is not wasted on the other tab's items. Older servers ignore it.
+        queryParameters: {'q': query, 'page': page, 'page_size': _pageSize, 'scope': mode.wire, 'light': 1},
       );
       if (!mounted) return;
       final body = response.data;
@@ -623,6 +641,11 @@ class SearchPager extends StateNotifier<SearchPageState> {
       final pg = body is Map && body['pagination'] is Map
           ? Map<String, dynamic>.from(body['pagination'] as Map)
           : const <String, dynamic>{};
+      if (page == 1) {
+        final meta = body is Map && body['meta'] is Map ? body['meta'] as Map : const {};
+        final applied = meta['synonyms_applied'];
+        _synonymApplied = applied is List && applied.isNotEmpty;
+      }
       var entities = raw
           .whereType<Map>()
           .map((m) => SearchEntity.fromJson(Map<String, dynamic>.from(m)))
@@ -648,7 +671,7 @@ class SearchPager extends StateNotifier<SearchPageState> {
         // really matches) no loosely related filler.
         entities = entities.where((e) => !_isGroceryEntity(e)).toList();
         final svc = entities.where((e) => e.type == 'package' || e.type == 'service').toList();
-        if (page == 1) _strictSvc = svc.any((e) => serviceEntityMatches(e, query));
+        if (page == 1) _strictSvc = !_synonymApplied && svc.any((e) => serviceEntityMatches(e, query));
         if (_strictSvc) {
           entities = entities
               .where((e) => (e.type != 'package' && e.type != 'service') || serviceEntityMatches(e, query))
@@ -694,12 +717,17 @@ class SearchPager extends StateNotifier<SearchPageState> {
         final brands = {...next.brands};
         final items = <ServiceItem>[];
         final all = entities.where((e) => e.type == 'product' && e.entityId != 0).toList();
-        if (page == 1) _strict = all.any((e) => entityMatchesQuery(e, query));
+        if (page == 1) _strict = !_synonymApplied && all.any((e) => entityMatchesQuery(e, query));
         final kept = _strict ? all.where((e) => entityMatchesQuery(e, query)).toList() : all;
-        if (_strict && kept.isEmpty) next = next.copyWith(hasNext: false);
+        // A whole page of loosely related filler used to end the list here, hiding real matches further down. Now the
+        // next page (up to three in a row) is read instead, see the end of this method.
+        _pageHadNoMatch = _strict && kept.isEmpty;
+        _emptyPages = _pageHadNoMatch ? _emptyPages + 1 : 0;
         for (final e in kept) {
-          // One listing per product name (500 g / 1 kg variants fold together).
-          if (!_seenTitles.add(cleanKeyword(e.title))) continue;
+          // Variants (500 g / 1 kg, flavours, colours) are separate products and each one is listed with its own size.
+          // They used to fold into one card by name, which hid every variant but the first. Only a repeat of the very
+          // same product is dropped.
+          if (!_seenTitles.add('${e.entityId}|${cleanKeyword(e.title)}|${(e.packLabel ?? '').trim().toLowerCase()}')) continue;
           final item = _productFromEntity(e);
           brands[item.id] = _splitSubtitle(e.subtitle).brand;
           items.add(item);
@@ -733,6 +761,10 @@ class SearchPager extends StateNotifier<SearchPageState> {
         next = await _fallback(next);
       }
       if (mounted) state = next;
+      if (mounted && _pageHadNoMatch && next.hasNext && _emptyPages < 3) {
+        _pageHadNoMatch = false;
+        await _load(page + 1);
+      }
     } catch (e) {
       if (!mounted) return;
       if (page == 1) {

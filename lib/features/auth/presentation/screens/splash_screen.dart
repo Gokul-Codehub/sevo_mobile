@@ -171,14 +171,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
           await ref.read(secureStorageProvider).hasSeenOnboarding();
       if (!mounted || _navigated) return;
       _navigated = true;
-      // The three "next, next, next" intro slides were removed. A first
-      // launch now goes straight to the location prompt (and is marked as
-      // seen so it only happens once per install).
+      // The separate first-launch location screen is gone: every launch (first or not) opens Home, and the
+      // "Deliver to this location?" pop-up (AppAccessGate) asks for the delivery place each time, so a first-time
+      // customer gets the same single prompt instead of two location screens in a row.
       if (!hasSeenOnboarding) {
-        // Marked as seen by the location screen once the customer gets through it (or leaves it), so closing the app
-        // in the middle of this step shows it again next time.
-        context.go(AppRoutes.locationAccess);
-        return;
+        try {
+          await ref.read(secureStorageProvider).setOnboardingSeen();
+        } catch (_) {}
+        if (!mounted) return;
       }
       context.go(AppRoutes.home);
     });

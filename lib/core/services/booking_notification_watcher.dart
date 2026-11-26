@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/booking/domain/booking_models.dart';
 import '../../features/booking/domain/booking_providers.dart';
 import '../../features/notifications/domain/notification_providers.dart';
+import '../../features/orders/data/grocery_orders_repository.dart';
 import 'notification_service.dart';
 
 /// Mounted once at the app root (see main.dart) — watches the customer's
@@ -81,7 +82,8 @@ class _BookingNotificationWatcherState
       };
 
   void _schedulePoll(List<Booking>? bookings) {
-    final busy = bookings != null &&
+    final busy = _ordersBusy ||
+        bookings != null &&
         bookings.any((b) {
           final st = bookingStageOf(b.status);
           return st == BookingStage.assigned ||
@@ -94,7 +96,103 @@ class _BookingNotificationWatcherState
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(wanted, (_) {
       ref.invalidate(myBookingsProvider(null));
+      ref.invalidate(groceryOrdersProvider);
     });
+  }
+
+  /// Bookings that currently have an always-on card (so the card can be removed when they finish).
+  final Set<int> _liveShown = {};
+
+  /// Keeps one sticky "on the way" card per delivery / visit in transit, and removes it when the booking arrives,
+  /// finishes or is cancelled. The tracking screen refines the text with the live ETA while it is open.
+  void _syncLiveCards(List<Booking> bookings) {
+    final active = <int>{};
+    for (final b in bookings) {
+      final stage = bookingStageOf(b.status);
+      final onWay = stage == BookingStage.onTheWay && !isBookingArrivedStatus(b.status);
+      if (!onWay) continue;
+      if (ref.read(withdrawnBookingIdsProvider).contains(b.id)) continue;
+      active.add(b.id);
+      if (_liveShown.contains(b.id)) continue; // already up; live text comes from the tracking screen
+      _liveShown.add(b.id);
+      final who = b.technician?.name;
+      final grocery = b.isGroceryBooking;
+      NotificationService.instance.showLive(
+        bookingId: b.id,
+        title: who != null ? '$who is on the way' : (grocery ? 'Your order is on the way' : 'Your professional is on the way'),
+        body: grocery ? 'Tap to track your delivery live' : 'Tap to track live',
+        routePayload: '/bookings/${b.id}',
+      );
+    }
+    for (final id in _liveShown.where((id) => !active.contains(id)).toList()) {
+      _liveShown.remove(id);
+      NotificationService.instance.cancelLive(id);
+    }
+    _bookingsSeen = true;
+    _pruneStaleOnce();
+  }
+
+  bool _prunedStale = false;
+  bool _bookingsSeen = false;
+  bool _ordersSeen = false;
+  bool _ordersBusy = false;
+
+  /// Marketplace (grocery) orders that are out for delivery.
+  final Set<int> _liveOrdersShown = {};
+  static int _orderLiveId(String orderNumber) => orderNumber.hashCode & 0x7fffffff;
+
+  /// OTPs already announced on this phone (order number + code), so each code alerts once.
+  final Set<String> _otpAnnounced = {};
+
+  /// Tells the customer the delivery OTP the moment it exists on the order, as a heads-up notification. The server also
+  /// sends this as a push, but only if its background jobs and the customer's device registration are working; this
+  /// local alert makes sure the code reaches the customer whenever the app is running.
+  void _notifyDeliveryOtp(GroceryOrder o) {
+    final otp = o.deliveryOtp;
+    if (otp == null || otp.isEmpty || !o.showOtp) return;
+    final key = '${o.orderNumber}:$otp';
+    if (!_otpAnnounced.add(key)) return;
+    NotificationService.instance.show(
+      title: 'Your delivery partner is at your door',
+      body: 'Share OTP $otp with them to receive order #${o.orderNumber}.',
+      routePayload: '/grocery-orders/${o.orderNumber}',
+      dedupeKey: 'delivery_otp:$key',
+    );
+  }
+
+  /// Same always-on card for a marketplace order out for delivery, with the rider's name and ETA.
+  void _syncOrderCards(List<GroceryOrder> orders) {
+    final active = <int>{};
+    for (final o in orders) {
+      if (o.stage != OrderStage.outForDelivery) continue;
+      _notifyDeliveryOtp(o);
+      final id = _orderLiveId(o.orderNumber);
+      active.add(id);
+      _liveOrdersShown.add(id);
+      final rider = o.rider;
+      final name = rider != null && rider.name.isNotEmpty && rider.name != 'Delivery Partner' ? rider.name : null;
+      final eta = rider?.etaMinutes;
+      NotificationService.instance.showLive(
+        bookingId: id,
+        title: name != null ? '$name is bringing your order' : 'Your order is on the way',
+        body: eta != null && eta > 0 ? 'Arriving in about $eta min - tap to track' : 'Tap to track your delivery live',
+        routePayload: '/track/${o.orderNumber}',
+      );
+    }
+    for (final id in _liveOrdersShown.where((id) => !active.contains(id)).toList()) {
+      _liveOrdersShown.remove(id);
+      NotificationService.instance.cancelLive(id);
+    }
+    _ordersBusy = active.isNotEmpty;
+    _ordersSeen = true;
+    _pruneStaleOnce();
+  }
+
+  /// Once both lists have loaded after launch: clear cards a previous run left behind.
+  void _pruneStaleOnce() {
+    if (_prunedStale || !_bookingsSeen || !_ordersSeen) return;
+    _prunedStale = true;
+    NotificationService.instance.pruneLive({..._liveShown, ..._liveOrdersShown});
   }
 
   @override
@@ -165,11 +263,16 @@ class _BookingNotificationWatcherState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<List<GroceryOrder>>>(groceryOrdersProvider, (previous, next) {
+      final orders = next.valueOrNull;
+      if (orders != null) _syncOrderCards(orders);
+    });
     ref.listen<AsyncValue<List<Booking>>>(myBookingsProvider(null), (previous, next) {
       final bookings = next.valueOrNull;
       if (bookings == null) return;
 
       _schedulePoll(bookings);
+      _syncLiveCards(bookings);
 
       if (!_seeded) {
         for (final b in bookings) {

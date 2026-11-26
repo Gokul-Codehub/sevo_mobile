@@ -33,7 +33,7 @@ bool isCartStaleError(Object? error) => error is ValidationError && kCartStaleCo
 Future<int> refreshMarketplaceCart(WidgetRef ref) async {
   final items = ref.read(cartProvider);
   final repo = ref.read(marketplaceCatalogRepositoryProvider);
-  final singles = [for (final i in items) if (i.comboKey == null && marketplaceProductIdOf(i) != null) i];
+  final singles = [for (final i in items) if (i.comboKey == null && !i.isPromotional && marketplaceProductIdOf(i) != null) i];
   final fetched = await Future.wait([
     for (final i in singles) repo.getProductDetail(marketplaceProductIdOf(i)!),
   ]);

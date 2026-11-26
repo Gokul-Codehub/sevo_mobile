@@ -42,8 +42,10 @@ class DropLocationPickerScreen extends ConsumerStatefulWidget {
 }
 
 class _DropLocationPickerScreenState extends ConsumerState<DropLocationPickerScreen> {
-  double _lat = 12.754598;
-  double _lng = 77.834477;
+  // Hosur city centre; replaced by the customer's own place (or GPS) below. It used to be the Caldim office, so the
+  // drop-off was pre-filled as "Caldim company, Fairmart, Hosur".
+  double _lat = 12.7409;
+  double _lng = 77.8253;
 
   /// Full address that will be returned.
   String _address = '';
@@ -86,7 +88,32 @@ class _DropLocationPickerScreenState extends ConsumerState<DropLocationPickerScr
       // Keep the saved text; the map settling must not replace it.
       _keepTypedAddress = true;
     } else {
+      final here = ref.read(customerLocationProvider);
+      if (here.hasLocation) {
+        _lat = here.latitude!;
+        _lng = here.longitude!;
+      }
       _reverseGeocode(_lat, _lng);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoDetectOnOpen());
+    }
+  }
+
+  /// Quietly moves the pin to the real GPS position, but only when location permission is already granted.
+  Future<void> _autoDetectOnOpen() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm != LocationPermission.always && perm != LocationPermission.whileInUse) return;
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+      if (!mounted || _keepTypedAddress) return;
+      await _moveTo(position.latitude, position.longitude, zoom: 17);
+    } catch (_) {
+      // No fix: the pin stays on the city centre and the customer places it.
     }
   }
 
@@ -424,7 +451,11 @@ class _DropLocationPickerScreenState extends ConsumerState<DropLocationPickerScr
               style: SevoMap.style,
               cloudMapId: SevoMap.cloudMapId,
               initialCameraPosition: CameraPosition(target: target, zoom: 16),
-              onMapCreated: (c) => _mapController = c,
+              onMapCreated: (c) {
+                _mapController = c;
+                // GPS may have answered before the map existed.
+                c.moveCamera(CameraUpdate.newLatLng(LatLng(_lat, _lng)));
+              },
               circles: zoneCircles(zones),
               polygons: zonePolygons(zones),
               mapType: _satellite ? MapType.hybrid : MapType.normal,
