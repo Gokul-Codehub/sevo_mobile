@@ -26,20 +26,26 @@ bool isMarketplaceCart(List<CartItem> items) => items.isNotEmpty && items.every(
 
 /// What to put in the server-side marketplace cart: one entry per single product, one per combo offer.
 class MarketplaceCartEntry {
-  const MarketplaceCartEntry.product(int this.productId, this.quantity)
+  const MarketplaceCartEntry.product(int this.productId, this.quantity, {this.campaignId})
       : basketId = null,
         customization = null;
-  const MarketplaceCartEntry.basket(int this.basketId, this.quantity, {this.customization}) : productId = null;
+  const MarketplaceCartEntry.basket(int this.basketId, this.quantity, {this.customization})
+      : productId = null,
+        campaignId = null;
 
   final int? productId;
   final int? basketId;
   final int quantity;
+
+  /// Set for a campaign offer line: the server prices it with that campaign (never with a price sent from here).
+  final int? campaignId;
 
   /// A combo's chosen options (`slot_selections`, `live_mrp`), exactly as the web sends them.
   final Map<String, Object>? customization;
 
   Map<String, Object> toJson() => {
         if (productId != null) 'seller_product_id': productId!,
+        if (campaignId != null) ...{'is_promotional': true, 'campaign_id': campaignId!},
         if (basketId != null) 'basket_id': basketId!,
         'quantity': quantity,
         if (customization != null && customization!.isNotEmpty) 'customization': customization!,
@@ -52,6 +58,11 @@ List<MarketplaceCartEntry> marketplaceCartEntries(List<CartItem> items) {
   final entries = <MarketplaceCartEntry>[];
   final seenCombos = <String>{};
   for (final item in items) {
+    if (item.isPromotional) {
+      final pid = marketplaceProductIdOf(item);
+      if (pid != null && item.campaignId != null) entries.add(MarketplaceCartEntry.product(pid, 1, campaignId: item.campaignId));
+      continue;
+    }
     final key = item.comboKey;
     if (key != null) {
       if (!seenCombos.add(key)) continue;

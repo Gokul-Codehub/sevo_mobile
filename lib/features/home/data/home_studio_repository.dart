@@ -28,6 +28,42 @@ class StudioDestination {
   }
 }
 
+/// "Show from / hide after" window of a banner or section. The server already hides what is outside the window when it
+/// builds the page; the app checks it again so a banner ends on time even when the phone is showing a saved copy.
+class StudioSchedule {
+  const StudioSchedule({this.startsAt, this.endsAt});
+
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+
+  bool get isEmpty => startsAt == null && endsAt == null;
+
+  bool activeAt(DateTime now) {
+    if (startsAt != null && now.isBefore(startsAt!)) return false;
+    if (endsAt != null && now.isAfter(endsAt!)) return false;
+    return true;
+  }
+
+  /// The next moment (after [now]) at which this window opens or closes, or null.
+  DateTime? nextChangeAfter(DateTime now) {
+    DateTime? best;
+    for (final t in [startsAt, endsAt]) {
+      if (t != null && t.isAfter(now) && (best == null || t.isBefore(best))) best = t;
+    }
+    return best;
+  }
+
+  factory StudioSchedule.fromJson(dynamic raw) {
+    if (raw is! Map) return const StudioSchedule();
+    DateTime? p(dynamic v) {
+      final s = (v ?? '').toString().trim();
+      return s.isEmpty ? null : DateTime.tryParse(s)?.toLocal();
+    }
+
+    return StudioSchedule(startsAt: p(raw['starts_at']), endsAt: p(raw['ends_at']));
+  }
+}
+
 class StudioSlide {
   const StudioSlide({
     required this.id,
@@ -35,7 +71,10 @@ class StudioSlide {
     this.alt = '',
     this.title = '',
     this.destination = const StudioDestination(),
+    this.schedule = const StudioSchedule(),
   });
+
+  final StudioSchedule schedule;
 
   final String id;
   final String imageUrl;
@@ -49,6 +88,7 @@ class StudioSlide {
         alt: (j['alt_text'] ?? '').toString(),
         title: (j['title'] ?? '').toString(),
         destination: StudioDestination.fromJson(j['destination']),
+        schedule: StudioSchedule.fromJson(j['schedule']),
       );
 }
 
@@ -61,7 +101,25 @@ class StudioSection {
     this.settings = const {},
     this.slides = const [],
     this.content = const {},
+    this.schedule = const StudioSchedule(),
+    this.hadSlides = false,
   });
+
+  final StudioSchedule schedule;
+
+  /// True when the section was published with banners (so it is hidden, not shown empty, once they have all ended).
+  final bool hadSlides;
+
+  StudioSection copyWith({List<StudioSlide>? slides}) => StudioSection(
+        id: id,
+        template: template,
+        name: name,
+        settings: settings,
+        slides: slides ?? this.slides,
+        content: content,
+        schedule: schedule,
+        hadSlides: hadSlides,
+      );
 
   final String id;
   final String template;
@@ -89,6 +147,8 @@ class StudioSection {
       int.tryParse(settings[key]?.toString() ?? '') ?? fallback;
 
   factory StudioSection.fromJson(Map<String, dynamic> j) => StudioSection(
+        schedule: StudioSchedule.fromJson(j['schedule']),
+        hadSlides: j['slides'] is List && (j['slides'] as List).isNotEmpty,
         id: (j['id'] ?? '').toString(),
         template: (j['template'] ?? '').toString(),
         name: (j['name'] ?? '').toString(),
@@ -122,6 +182,34 @@ class StudioPage {
   /// What is visible right now (section + banner ids). The server switches scheduled sections/banners on and off
   /// without changing [version], so this is what tells us the page really changed.
   String get signature => sections.map((s) => '${s.id}:${s.slides.map((x) => x.id).join(',')}').join('|');
+
+  /// The page as it should look at [now]: sections and banners outside their start/end window are removed.
+  StudioPage visibleAt(DateTime now) {
+    final out = <StudioSection>[];
+    for (final sec in sections) {
+      if (!sec.schedule.activeAt(now)) continue;
+      final live = sec.slides.where((x) => x.schedule.activeAt(now)).toList();
+      if (sec.hadSlides && live.isEmpty) continue; // every banner has ended: hide the section
+      out.add(live.length == sec.slides.length ? sec : sec.copyWith(slides: live));
+    }
+    return StudioPage(pageKey: pageKey, version: version, useLegacy: useLegacy, sections: out);
+  }
+
+  /// When something on the page next starts or ends (so the app can refresh exactly then), or null.
+  DateTime? nextScheduleChange(DateTime now) {
+    DateTime? best;
+    void consider(DateTime? t) {
+      if (t != null && (best == null || t.isBefore(best!))) best = t;
+    }
+
+    for (final sec in sections) {
+      consider(sec.schedule.nextChangeAfter(now));
+      for (final x in sec.slides) {
+        consider(x.schedule.nextChangeAfter(now));
+      }
+    }
+    return best;
+  }
 
   factory StudioPage.fromJson(Map<String, dynamic> j) => StudioPage(
         pageKey: (j['page'] ?? '').toString(),
@@ -284,10 +372,18 @@ final homeStudioPageProvider =
     ref.onDispose(retry.cancel);
   } else {
     _studioFailures.remove(pageKey);
-    final timer = Timer(const Duration(seconds: 90), ref.invalidateSelf);
+    // Wake up exactly when a banner / section starts or ends (instead of waiting for the 90 s refresh), so an
+    // advertisement disappears at its end time even if the app stays open on Home.
+    var wait = const Duration(seconds: 90);
+    final next = page.nextScheduleChange(DateTime.now());
+    if (next != null) {
+      final until = next.difference(DateTime.now()) + const Duration(seconds: 1);
+      if (until < wait) wait = until.isNegative ? const Duration(seconds: 1) : until;
+    }
+    final timer = Timer(wait, ref.invalidateSelf);
     ref.onDispose(timer.cancel);
   }
-  return page;
+  return page?.visibleAt(DateTime.now());
 });
 
 final Map<String, int> _studioFailures = {};

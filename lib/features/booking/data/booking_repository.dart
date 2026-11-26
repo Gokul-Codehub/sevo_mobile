@@ -356,7 +356,7 @@ class BookingRepository {
       // 1. Check for envelope error response
       if (body is Map) {
         if (body.containsKey('success') && body['success'] == false) {
-          final msg = body['message']?.toString() ?? "We couldn't load your bookings. Please try again.";
+          final msg = body['message']?.toString() ?? 'Failed to load bookings.';
           return Failure(ValidationError(msg));
         }
       }
@@ -450,6 +450,20 @@ class BookingRepository {
   // ── Get single booking detail ─────────────────────────────────────────────
   Future<Result<Booking>> getBookingDetail(int id) async {
     try {
+      // 0. The single-booking call first: one small request instead of downloading the whole bookings list (which
+      // this screen repeats every 15 s). Falls through to the list lookup below only if it fails.
+      try {
+        final direct = await api.get('/booking/$id/');
+        final parsed = ResponseNormalizer.extract(direct, (data) {
+          final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+          final inner = map['booking'] is Map
+              ? Map<String, dynamic>.from(map['booking'] as Map)
+              : (map['data'] is Map ? Map<String, dynamic>.from(map['data'] as Map) : map);
+          return Booking.fromJson(inner);
+        });
+        if (parsed is Success<Booking> && parsed.data.id == id) return parsed;
+      } on Exception catch (_) {}
+
       // 1. Live authenticated backend returns customer bookings on /booking/my-bookings/
       final listResult = await getMyBookings();
       if (listResult is Success<List<Booking>>) {
@@ -608,7 +622,7 @@ class BookingRepository {
           final decoded = jsonDecode(utf8.decode(data));
           if (decoded is Map) msg = (decoded['message'] ?? decoded['error'] ?? decoded['detail'])?.toString();
         } catch (_) {}
-        return Failure(ValidationError(msg ?? "We couldn't prepare that document. Please try again in a moment."));
+        return Failure(ValidationError(msg ?? 'The server did not return a valid PDF (${data.length} bytes). Please try again.'));
       }
       return Success(Uint8List.fromList(data));
     } on DioException catch (e) {

@@ -672,11 +672,26 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
       final placemarks = await placemarkFromCoordinates(position.latitude, position.longitude);
       if (placemarks.isNotEmpty) {
         final p = placemarks.first;
-        final locality = (p.locality ?? '').trim();
-        final adminArea = (p.administrativeArea ?? '').trim();
-        final name = [locality, adminArea].where((s) => s.isNotEmpty).join(', ');
-        if (name.isNotEmpty) address = name;
+        // Full street-level address: plot / door number, street, area, city, then "State - pincode".
+        final plusCode = RegExp(r'^[0-9A-Z]{4,}\+[0-9A-Z]*');
+        final seen = <String>{};
+        final parts = <String>[];
+        void add(String? v) {
+          final t = (v ?? '').trim();
+          if (t.isEmpty || plusCode.hasMatch(t) || !seen.add(t.toLowerCase())) return;
+          parts.add(t);
+        }
+        final street = [p.subThoroughfare, p.thoroughfare].where((s) => (s ?? '').trim().isNotEmpty).join(', ');
+        final nm = (p.name ?? '').trim();
+        if (nm.isNotEmpty && nm != (p.thoroughfare ?? '').trim() && nm != (p.postalCode ?? '').trim()) add(nm);
+        add(street);
+        add(p.subLocality);
+        add(p.locality);
         pincode = (p.postalCode ?? '').trim();
+        final admin = (p.administrativeArea ?? '').trim();
+        if (admin.isNotEmpty) add(pincode.isNotEmpty ? '$admin - $pincode' : admin);
+        else if (pincode.isNotEmpty) add(pincode);
+        if (parts.isNotEmpty) address = parts.join(', ');
       }
     } catch (_) {}
     return CustomerLocationState(

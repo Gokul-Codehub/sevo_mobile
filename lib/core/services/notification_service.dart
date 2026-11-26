@@ -123,6 +123,15 @@ class NotificationService {
           AndroidNotificationChannel(c.$1, c.$2, description: c.$3, importance: c.$4),
         );
       }
+      // Quiet channel for the always-on "your order is on the way" card: it is updated in place (no repeat sound).
+      await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
+        _liveChannelId,
+        'Live delivery',
+        description: 'Shows your order or booking on the lock screen until it is delivered',
+        importance: Importance.defaultImportance,
+        playSound: false,
+        enableVibration: false,
+      ));
       // The Android 13+ permission prompt is NOT shown here any more: at launch it stacked on top of the location
       // prompt, and for a guest it asks for something that does nothing yet. See [requestPermission], called once
       // the customer signs in (the way the big delivery apps do it).
@@ -165,6 +174,82 @@ class NotificationService {
     final context = rootNavigatorKey.currentContext;
     if (context == null) return;
     GoRouter.of(context).push(route);
+  }
+
+  // ── Always-on delivery card (Blinkit / Swiggy style) ─────────────────────────
+  static const _liveChannelId = 'live_delivery';
+  static const _liveIdBase = 900000;
+
+  /// Notification id used for the booking [bookingId]'s live card.
+  static int liveIdFor(int bookingId) => _liveIdBase + (bookingId % 90000);
+
+  final Map<int, String> _liveSig = {};
+
+  /// Shows or updates the sticky card for a booking on its way. Same id every time, so it is replaced in place:
+  /// it cannot be swiped away (on Android 13 and older) and makes no sound after the first time, until
+  /// [cancelLive] removes it when the order is delivered, cancelled or finished.
+  Future<void> showLive({
+    required int bookingId,
+    required String title,
+    required String body,
+    String? routePayload,
+  }) async {
+    final sig = '$title|$body';
+    if (_liveSig[bookingId] == sig) return; // unchanged: do not re-post every few seconds
+    _liveSig[bookingId] = sig;
+    if (!_initialized) await initialize();
+    try {
+      await _plugin.show(
+        liveIdFor(bookingId),
+        title,
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _liveChannelId,
+            'Live delivery',
+            channelDescription: 'Shows your order or booking on the lock screen until it is delivered',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            ongoing: true,
+            autoCancel: false,
+            onlyAlertOnce: true,
+            showWhen: false,
+            playSound: false,
+            enableVibration: false,
+            category: AndroidNotificationCategory.progress,
+            visibility: NotificationVisibility.public,
+            styleInformation: BigTextStyleInformation(body),
+          ),
+          iOS: const DarwinNotificationDetails(presentSound: false, presentBadge: false),
+        ),
+        payload: routePayload,
+      );
+    } catch (e) {
+      debugPrint('[NotificationService] Failed to show live card: $e');
+    }
+  }
+
+  Future<void> cancelLive(int bookingId) async {
+    _liveSig.remove(bookingId);
+    try {
+      await _plugin.cancel(liveIdFor(bookingId));
+    } catch (_) {}
+  }
+
+  /// Removes live cards left behind by an earlier run of the app (it was closed while a delivery was on its way)
+  /// for bookings that are not in [activeBookingIds] any more.
+  Future<void> pruneLive(Set<int> activeBookingIds) async {
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      final shown = await android?.getActiveNotifications() ?? const <ActiveNotification>[];
+      final keep = activeBookingIds.map(liveIdFor).toSet();
+      for (final n in shown) {
+        final id = n.id;
+        if (id != null && id >= _liveIdBase && id < _liveIdBase + 90000 && !keep.contains(id)) {
+          await _plugin.cancel(id);
+        }
+      }
+    } catch (_) {}
   }
 
   /// Shows one notification. [routePayload], if given, is the in-app route

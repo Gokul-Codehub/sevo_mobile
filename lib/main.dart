@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/services/booking_notification_watcher.dart';
 import 'core/services/customer_notification_watcher.dart';
 import 'core/utils/app_logger.dart';
+import 'core/services/update_cache_reset.dart';
 import 'core/utils/restart_widget.dart';
 import 'features/auth/domain/auth_models.dart' show AuthState, AuthUnauthenticated;
 import 'features/auth/domain/auth_notifier.dart' show authProvider;
@@ -91,8 +92,10 @@ void _installDiagnosticErrorHandlers() {
   };
 }
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // First start after an update: clear cached copies of server data (never the login, cart or address).
+  await UpdateCacheReset.runIfUpdated();
   // Release builds must not write auth/API traces to the device log.
   if (kReleaseMode) {
     debugPrint = (String? message, {int? wrapWidth}) {};

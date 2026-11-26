@@ -140,8 +140,11 @@ class CoverageRepository {
         final lat = (m['lat'] as num?)?.toDouble();
         final lng = (m['lng'] as num?)?.toDouble();
         if (lat == null || lng == null) throw const FormatException('no location');
-        final label = [s.main, s.secondary].where((p) => p.isNotEmpty).join(', ');
         String text(String k) => (m[k] ?? '').toString().trim();
+        // Prefer Google's full formatted address (door no., street, area, city, state, pincode); drop the trailing country.
+        final full = text('address').replaceFirst(RegExp(r',\s*India\s*$', caseSensitive: false), '');
+        final short = [s.main, s.secondary].where((p) => p.isNotEmpty).join(', ');
+        final label = full.isNotEmpty ? full : short;
         return PlaceDetails(
           lat: lat,
           lng: lng,

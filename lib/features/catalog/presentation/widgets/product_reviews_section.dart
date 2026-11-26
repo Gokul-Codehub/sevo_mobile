@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -154,7 +155,7 @@ class _ReviewTile extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final url in review.photos)
-                  ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(url, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 64, height: 64, color: AppColors.surfaceVariant))),
+                  ClipRRect(borderRadius: BorderRadius.circular(8), child: CachedNetworkImage(imageUrl: url, width: 64, height: 64, fit: BoxFit.cover, memCacheWidth: 160, errorWidget: (_, __, ___) => Container(width: 64, height: 64, color: AppColors.surfaceVariant))),
               ]),
             ),
           if (review.createdAt != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(formatDmy(review.createdAt!), style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))),

@@ -28,21 +28,26 @@ Future<void> _until(bool Function() done, Duration max) async {
 /// "no location" from "not loaded yet".
 final appLocationSettledProvider = FutureProvider<void>((ref) async {
   bool known() => ref.read(deliveryPointProvider).label.isNotEmpty;
-  try {
-    await ref.read(customerLocationProvider.notifier).ready.timeout(const Duration(seconds: 3));
-  } catch (_) {}
-  // The stored session is read from the phone first; its answer decides whether saved addresses exist.
-  await _until(() => !ref.read(authLoadingProvider), const Duration(seconds: 4));
+  // Both of these only read the phone, so they run together (they used to wait one after the other, up to 7 s).
+  await Future.wait<void>([
+    () async {
+      try {
+        await ref.read(customerLocationProvider.notifier).ready.timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }(),
+    // The stored session decides whether saved addresses exist.
+    _until(() => !ref.read(authLoadingProvider), const Duration(seconds: 3)),
+  ]);
   if (!known() && ref.read(isUserAuthenticatedProvider)) {
     try {
-      await ref.read(addressListProvider.future).timeout(const Duration(seconds: 8));
+      await ref.read(addressListProvider.future).timeout(const Duration(seconds: 5));
     } catch (_) {}
     // The last used address is picked a moment after the list arrives (it is read from storage).
-    await _until(known, const Duration(seconds: 3));
+    await _until(known, const Duration(seconds: 2));
   }
   if (!known()) {
     try {
-      await ref.read(customerLocationProvider.notifier).autoDetectIfNeeded().timeout(const Duration(seconds: 6));
+      await ref.read(customerLocationProvider.notifier).autoDetectIfNeeded().timeout(const Duration(seconds: 4));
     } catch (_) {}
   }
 });

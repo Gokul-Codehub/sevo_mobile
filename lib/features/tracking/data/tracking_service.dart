@@ -265,7 +265,13 @@ class TrackingNotifier extends AutoDisposeFamilyNotifier<TrackingUpdate, Trackin
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         final inner = map['data'] is Map ? Map<String, dynamic>.from(map['data'] as Map) : map;
-        state = state.mergedWith(TrackingUpdate.fromJson(inner, isWs: false), partial: false);
+        // The badge says LIVE GPS while the socket is alive (any frame, pongs included, in the last 40 s), whichever
+        // channel carried this snapshot. Before, every REST answer flipped it to SYNCING until the next socket frame.
+        final lastFrame = _lastWsFrame;
+        final socketAlive = lastFrame != null && DateTime.now().difference(lastFrame) < const Duration(seconds: 40);
+        state = state
+            .mergedWith(TrackingUpdate.fromJson(inner, isWs: false), partial: false)
+            .copyWith(isLiveWs: socketAlive);
       }
     } catch (e) {
       debugPrint('[Tracking REST] Polling error: $e');

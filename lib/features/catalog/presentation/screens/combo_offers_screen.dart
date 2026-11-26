@@ -71,7 +71,7 @@ class ComboOffersScreen extends ConsumerWidget {
                 ),
                 itemCount: baskets.length,
                 itemBuilder: (context, index) =>
-                    _ComboCard(basket: baskets[index]),
+                    ComboOfferCard(basket: baskets[index]),
               );
             },
           );
@@ -104,16 +104,16 @@ class ComboOffersScreen extends ConsumerWidget {
   }
 }
 
-class _ComboCard extends ConsumerStatefulWidget {
-  const _ComboCard({required this.basket});
+class ComboOfferCard extends ConsumerStatefulWidget {
+  const ComboOfferCard({super.key, required this.basket});
 
   final MarketplaceBasket basket;
 
   @override
-  ConsumerState<_ComboCard> createState() => _ComboCardState();
+  ConsumerState<ComboOfferCard> createState() => _ComboOfferCardState();
 }
 
-class _ComboCardState extends ConsumerState<_ComboCard> {
+class _ComboOfferCardState extends ConsumerState<ComboOfferCard> {
   final _pages = PageController();
   int _page = 0;
 

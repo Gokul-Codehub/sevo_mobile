@@ -126,7 +126,8 @@ class AddressListNotifier extends AsyncNotifier<List<Address>> {
   /// to come back from the server. The saved address itself still wins as soon as it loads.
   void _rememberPlace(Address? a) {
     if (a == null || a.latitude == null || a.longitude == null) return;
-    final label = a.addressLine1.isNotEmpty ? a.addressLine1 : a.city;
+    final full = a.formattedAddress;
+    final label = full.isNotEmpty ? full : a.city;
     if (label.isEmpty) return;
     ref.read(customerLocationProvider.notifier).setManualLocation(
           label,

@@ -11,6 +11,7 @@ import '../../booking/domain/booking_status.dart';
 /// service_requests/views.py and `TERMINAL_STATUSES` in the web app's
 /// useCustomerTracking.js).
 const kTrackingTerminalStatuses = {
+  'delivered',
   'completed',
   'closed',
   'feedback_pending',

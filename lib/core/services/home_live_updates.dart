@@ -41,6 +41,8 @@ class HomeLiveUpdates {
     try {
       final uri = Uri.parse('${Env.wsBaseUrl}/home/');
       _channel = WebSocketChannel.connect(uri);
+      // A successful handshake resets the back-off (a quiet but healthy socket gets no message to do it).
+      _channel!.ready.then((_) => _attempts = 0, onError: (_) {});
       _sub = _channel!.stream.listen(
         (raw) {
           _attempts = 0;
@@ -83,8 +85,8 @@ class HomeLiveUpdates {
     if (_disposed) return;
     _close();
     _reconnect?.cancel();
-    // 2s, 4s, 8s ... capped at 60s.
-    final secs = (2 << (_attempts.clamp(0, 5))).clamp(2, 60);
+    // 2s, 4s, 8s ... 60s, then every 5 minutes: a server without this channel (404) is no longer hit every minute.
+    final secs = _attempts >= 6 ? 300 : (2 << (_attempts.clamp(0, 5))).clamp(2, 60);
     _attempts++;
     _reconnect = Timer(Duration(seconds: secs), _connect);
   }

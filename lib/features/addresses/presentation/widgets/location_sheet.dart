@@ -58,6 +58,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
   List<PlaceSuggestion> _suggestions = const [];
   List<_Place> _results = const [];
   bool _searching = false;
+  bool _suggesting = false; // typing: waiting for suggestions
   bool _busy = false;
   String? _message;
 
@@ -77,19 +78,26 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
       _session = _newSession(); // the search ended: the next one is a new billing session
       setState(() {
         _suggestions = const [];
+        _results = const [];
+        _suggesting = false;
         _message = null;
       });
       return;
     }
+    setState(() => _suggesting = true);
     _debounce = Timer(const Duration(milliseconds: 300), () async {
       final here = ref.read(customerLocationProvider);
       final r = await ref.read(coverageRepositoryProvider).autocomplete(q, session: _session, lat: here.latitude, lng: here.longitude);
       if (!mounted || _query.text.trim() != q) return; // the customer kept typing
+      final list = r is Success<List<PlaceSuggestion>> ? r.data : const <PlaceSuggestion>[];
       setState(() {
         _results = const [];
-        _suggestions = r is Success<List<PlaceSuggestion>> ? r.data : const [];
+        _suggestions = list;
+        _suggesting = list.isEmpty; // keep the spinner while the fallback search runs
         _message = null;
       });
+      // Place search is off / found nothing: still show matches while typing, using the phone's own address search.
+      if (list.isEmpty) await _search(typing: true);
     });
   }
 
@@ -106,14 +114,16 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
     }
   }
 
-  Future<void> _search() async {
+  Future<void> _search({bool typing = false}) async {
     final q = _query.text.trim();
     if (q.length < 3) {
       setState(() => _message = 'Type an area, street or a 6-digit pincode.');
       return;
     }
-    FocusScope.of(context).unfocus();
-    _debounce?.cancel();
+    if (!typing) {
+      FocusScope.of(context).unfocus();
+      _debounce?.cancel();
+    }
     setState(() {
       _searching = true;
       _message = null;
@@ -130,20 +140,27 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
           final pm = await placemarkFromCoordinates(h.latitude, h.longitude);
           if (pm.isNotEmpty) {
             final p = pm.first;
-            final name = [p.subLocality, p.locality, p.administrativeArea]
-                .map((s) => (s ?? '').trim())
-                .where((s) => s.isNotEmpty)
-                .toList();
-            if (name.isNotEmpty) label = name.join(', ');
             pin = (p.postalCode ?? '').trim();
+            final seen = <String>{};
+            final name = <String>[];
+            final admin = (p.administrativeArea ?? '').trim();
+            for (final v in [p.name, p.thoroughfare, p.subLocality, p.locality]) {
+              final t = (v ?? '').trim();
+              if (t.isEmpty || RegExp(r'^[0-9A-Z]{4,}\+').hasMatch(t) || !seen.add(t.toLowerCase())) continue;
+              name.add(t);
+            }
+            if (admin.isNotEmpty) name.add(pin.isNotEmpty ? '$admin - $pin' : admin);
+            if (name.isNotEmpty) label = name.join(', ');
           }
         } catch (_) {}
         if (!found.any((f) => f.label == label)) found.add(_Place(label, pin, h.latitude, h.longitude));
       }
     } catch (_) {}
     if (!mounted) return;
+    if (typing && _query.text.trim() != q) return; // the customer kept typing
     setState(() {
       _searching = false;
+      _suggesting = false;
       _results = found;
       if (found.isEmpty) _message = "We couldn't find that place. Check the spelling or try the pincode.";
     });
@@ -227,6 +244,15 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(_message!, style: const TextStyle(fontSize: 12, color: AppColors.error)),
               ),
+            if (_suggesting && _suggestions.isEmpty && _results.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Row(children: [
+                  SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  SizedBox(width: 10),
+                  Text('Searching places...', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                ]),
+              ),
             for (final s in _suggestions)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -239,7 +265,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.place_outlined, color: AppColors.navy),
-                title: Text(p.label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                title: Text(p.label, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                 subtitle: p.pincode.isEmpty ? null : Text(p.pincode, style: const TextStyle(fontSize: 12)),
                 onTap: () => _pickPlace(p),
               ),

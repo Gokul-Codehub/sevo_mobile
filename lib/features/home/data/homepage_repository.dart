@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -124,10 +126,31 @@ class MobileMediaItem {
     this.flow,
     this.mediaType = 'image',
     this.posterUrl,
+    this.startsAt,
+    this.endsAt,
   });
 
   final String id;
   final String? imageUrl;
+
+  /// Admin "Show from - to (auto end)" window (local time). Null = no limit on that side.
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+
+  bool isLiveAt(DateTime now) {
+    if (startsAt != null && now.isBefore(startsAt!)) return false;
+    if (endsAt != null && now.isAfter(endsAt!)) return false;
+    return true;
+  }
+
+  /// Next moment after [now] when this item starts or ends, or null.
+  DateTime? nextChangeAfter(DateTime now) {
+    DateTime? best;
+    for (final t in [startsAt, endsAt]) {
+      if (t != null && t.isAfter(now) && (best == null || t.isBefore(best))) best = t;
+    }
+    return best;
+  }
 
   /// Optional still shown while a video loads (admin "poster image").
   final String? posterUrl;
@@ -165,7 +188,14 @@ class MobileMediaItem {
     final rawLink = (json['link'] ?? '').toString();
     final rawFlow = (json['flow'] ?? '').toString().trim().toLowerCase();
     final rawMediaType = (json['mediaType'] ?? '').toString().trim().toLowerCase();
+    DateTime? when(dynamic v) {
+      final t = (v ?? '').toString().trim();
+      return t.isEmpty ? null : DateTime.tryParse(t)?.toLocal();
+    }
+
     return MobileMediaItem(
+      startsAt: when(json['startsAt']),
+      endsAt: when(json['endsAt']),
       id: (json['id'] ?? '').toString(),
       imageUrl: rawImage.isNotEmpty ? rawImage : null,
       link: rawLink.isNotEmpty ? rawLink : null,
@@ -665,7 +695,11 @@ class HomepageConfig {
     this.quickBadges = const [],
     this.themeGroceries = MobileHomeTheme.empty,
     this.themeServices = MobileHomeTheme.empty,
+    this.nextScheduleChange,
   });
+
+  /// When a banner / ad next starts or ends, so the app can refresh the list exactly then.
+  final DateTime? nextScheduleChange;
 
   /// Admin colour themes per Home mode (config.mobile.theme).
   final MobileHomeTheme themeGroceries;
@@ -758,13 +792,22 @@ class HomepageRepository {
             ? Map<String, dynamic>.from(config['mobile'] as Map)
             : <String, dynamic>{};
 
+        // Banners / ads are shown only inside their admin start-end window; the earliest upcoming start or end is
+        // remembered so the provider can refresh at that moment.
+        final scheduleNow = DateTime.now();
+        DateTime? nextScheduleChange;
         List<MobileMediaItem> parseMediaList(dynamic raw) {
           if (raw is! List) return const [];
-          return raw
+          final all = raw
               .whereType<Map>()
               .map((m) => MobileMediaItem.fromJson(Map<String, dynamic>.from(m)))
               .where((item) => item.enabled && item.imageUrl != null)
               .toList();
+          for (final item in all) {
+            final n = item.nextChangeAfter(scheduleNow);
+            if (n != null && (nextScheduleChange == null || n.isBefore(nextScheduleChange!))) nextScheduleChange = n;
+          }
+          return all.where((item) => item.isLiveAt(scheduleNow)).toList();
         }
 
         final mobileBanners = parseMediaList(mobileSection['banners']);
@@ -858,6 +901,7 @@ class HomepageRepository {
             : const <QuickBadgeItem>[];
 
         return HomepageConfig(
+          nextScheduleChange: nextScheduleChange,
           offers: items,
           mobileBanners: mobileBanners,
           mobileAds: mobileAds,
@@ -900,7 +944,19 @@ final homepageConfigProvider = FutureProvider<HomepageConfig>((ref) async {
   final repo = ref.watch(homepageRepositoryProvider);
   final result = await repo.getHomepageConfig();
   return switch (result) {
-    Success(:final data) => data,
+    Success(:final data) => () {
+        // Refresh at the moment a banner starts or ends (at most an hour away, to cover a sleeping phone), so an
+        // ended banner leaves Home without the customer having to restart the app.
+        final next = data.nextScheduleChange;
+        if (next != null) {
+          var wait = next.difference(DateTime.now()) + const Duration(seconds: 1);
+          if (wait.isNegative || wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+          if (wait > const Duration(hours: 1)) wait = const Duration(hours: 1);
+          final timer = Timer(wait, ref.invalidateSelf);
+          ref.onDispose(timer.cancel);
+        }
+        return data;
+      }(),
     Failure(:final error) => throw error,
   };
 });

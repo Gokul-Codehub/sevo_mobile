@@ -84,6 +84,7 @@ const Map<String, BookingStage> _stageByStatus = {
   'rework_requested': BookingStage.inProgress,
   'follow_up_required': BookingStage.inProgress,
   // Done.
+  'delivered': BookingStage.completed,
   'completed': BookingStage.completed,
   'verified': BookingStage.completed,
   'closed': BookingStage.completed,

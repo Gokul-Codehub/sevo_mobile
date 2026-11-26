@@ -52,10 +52,12 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     WidgetsBinding.instance.addObserver(this);
     // QA GAVM06: statuses only moved after a manual refresh. Re-read the lists quietly (the old list stays on screen)
     // every 12 s while this screen is open and the app is in the foreground.
-    _poll = Timer.periodic(const Duration(seconds: 12), (_) {
+    // A list that is still loading is never restarted: on a slow connection that made the load begin again
+    // before it could finish, so the screen stayed on its loader (or on empty counts).
+    _poll = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!mounted || !_inForeground) return;
-      ref.invalidate(myBookingsProvider);
-      ref.invalidate(groceryOrdersProvider);
+      if (!ref.read(myBookingsProvider(null)).isLoading) ref.invalidate(myBookingsProvider(null));
+      if (!ref.read(groceryOrdersProvider).isLoading) ref.invalidate(groceryOrdersProvider);
     });
   }
 
@@ -81,8 +83,8 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _inForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
-      ref.invalidate(myBookingsProvider);
-      ref.invalidate(groceryOrdersProvider);
+      if (!ref.read(myBookingsProvider(null)).isLoading) ref.invalidate(myBookingsProvider(null));
+      if (!ref.read(groceryOrdersProvider).isLoading) ref.invalidate(groceryOrdersProvider);
     }
   }
 
@@ -180,7 +182,10 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     final user = ref.watch(currentUserProvider);
     final bookingsAsync = ref.watch(myBookingsProvider(null));
     final cached = bookingsAsync.valueOrNull;
-    final counts = cached == null ? null : _partition(_applyFilter(cached));
+    // Counts are shown only once BOTH lists have answered: with orders still loading they used to read "(0)".
+    final ordersAsync = ref.watch(groceryOrdersProvider);
+    final ordersSettled = _categoryFilter == _BookingCategoryFilter.services || ordersAsync.hasValue || ordersAsync.hasError;
+    final counts = (cached == null || !ordersSettled) ? null : _partition(_applyFilter(cached));
     final (activeOrders, pastOrders) = _orders();
 
     if (user == null) {
@@ -334,9 +339,13 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     final filteredBookings = _applyFilter(visibleBookings);
     final (upcoming, history) = _partition(filteredBookings);
     final (activeOrders, pastOrders) = _orders();
+    final ordersAsync = ref.watch(groceryOrdersProvider);
+    final ordersLoading = _categoryFilter != _BookingCategoryFilter.services && !ordersAsync.hasValue && !ordersAsync.hasError;
     Future<void> refresh() async {
-      ref.invalidate(groceryOrdersProvider);
-      await RefreshRunner.run(context, [() => ref.refresh(myBookingsProvider(null).future)]);
+      await RefreshRunner.run(context, [
+        () => ref.refresh(myBookingsProvider(null).future),
+        () => ref.refresh(groceryOrdersProvider.future),
+      ]);
     }
 
     return Column(
@@ -415,6 +424,7 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
             children: [
               _BookingListView(
                 orders: activeOrders,
+                loading: ordersLoading,
                 bookings: upcoming,
                 emptyTitle: _query.trim().isEmpty ? 'No Active Bookings' : 'No matching bookings',
                 emptySubtitle: _query.trim().isEmpty
@@ -424,6 +434,7 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
               ),
               _BookingListView(
                 orders: pastOrders,
+                loading: ordersLoading,
                 bookings: history,
                 emptyTitle: _query.trim().isEmpty ? 'No Past Bookings' : 'No matching bookings',
                 emptySubtitle: _query.trim().isEmpty
@@ -483,6 +494,7 @@ class _CategoryFilterChip extends StatelessWidget {
 class _BookingListView extends StatelessWidget {
   const _BookingListView({
     this.orders = const [],
+    this.loading = false,
     required this.bookings,
     required this.emptyTitle,
     required this.emptySubtitle,
@@ -490,6 +502,7 @@ class _BookingListView extends StatelessWidget {
   });
 
   final List<GroceryOrder> orders;
+  final bool loading;
   final List<Booking> bookings;
   final String emptyTitle;
   final String emptySubtitle;
@@ -497,7 +510,36 @@ class _BookingListView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (bookings.isEmpty && orders.isEmpty && loading) {
+      // Orders are still on their way: show placeholders, not "No bookings".
+      return ListView.separated(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+        itemCount: 3,
+        separatorBuilder: (context, index) => const SizedBox(height: 14),
+        itemBuilder: (context, index) => const _BookingCardSkeleton(),
+      );
+    }
     if (bookings.isEmpty && orders.isEmpty) {
+      // Scrollable, so the customer can pull down to refresh even when nothing is listed.
+      return RefreshIndicator(
+        onRefresh: onRefresh,
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: _emptyView(context),
+            ),
+          ),
+        ),
+      );
+    }
+    return _list(context);
+  }
+
+  Widget _emptyView(BuildContext context) {
+    {
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -563,7 +605,9 @@ class _BookingListView extends StatelessWidget {
         ),
       );
     }
+  }
 
+  Widget _list(BuildContext context) {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.separated(

@@ -58,7 +58,7 @@ class GroceryProductDetailScreen extends ConsumerWidget {
   final String productSlug;
   final ServiceItem? initialProduct;
 
-  Widget _notFound() {
+  Widget _notFound(BuildContext context) {
     return Container(
       color: Colors.white,
       child: Column(
@@ -66,10 +66,14 @@ class GroceryProductDetailScreen extends ConsumerWidget {
           AppBar(backgroundColor: Colors.white, foregroundColor: AppColors.textPrimary, elevation: 0.5),
           Expanded(
             child: Center(
+              // A product the store has hidden (no sellable stock yet) answers "not found"; to a customer that reads as
+              // a broken link, so say plainly that it is unavailable and point to the shop.
               child: EmptyStateWidget(
-                title: 'Product Not Found',
-                subtitle: 'This product could not be loaded. Please go back and try again.',
-                emoji: '❓',
+                title: 'Currently unavailable',
+                subtitle: "This product isn't available right now. It may be out of stock. Please check back soon or browse other items.",
+                emoji: '🛒',
+                actionLabel: 'Browse groceries',
+                action: () => context.go('/groceries'),
               ),
             ),
           ),
@@ -101,9 +105,9 @@ class GroceryProductDetailScreen extends ConsumerWidget {
             ],
           ),
         ),
-        error: (_, __) => _notFound(),
+        error: (_, __) => _notFound(context),
         data: (p) {
-          if (p == null) return _notFound();
+          if (p == null) return _notFound(context);
           final item = p.toServiceItem();
           return RecordRecentView(item: item, child: _GroceryProductDetailBody(product: item));
         },
