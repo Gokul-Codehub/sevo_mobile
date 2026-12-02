@@ -181,6 +181,10 @@ class PushManager {
       onAppUpdate(); // the update dialog appears in the app; no duplicate system notification
       return;
     }
+    if (m.type == 'rich_campaign') {
+      if (!StoreInfo.isIos) unawaited(applyRichCampaign(m.data)); // data-only: the app builds the notification
+      return;
+    }
     if (m.type == 'live_status') {
       unawaited(applyLiveStatus(m.data)); // sticky tracking card; no banner or second notification
       return;

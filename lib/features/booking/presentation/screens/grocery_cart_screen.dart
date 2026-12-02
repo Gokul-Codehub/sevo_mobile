@@ -636,6 +636,15 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
           AppToast.show(context, 'Please reduce quantity on items that exceed stock.', type: AppToastType.error);
           return;
         }
+        // A combo offer ended (Seller Hub schedule): the server already dropped it from ITS cart, but this app would
+        // put it back on the next try, so remove the ended combo(s) here too and ask the customer to review.
+        if (isComboEndedError(error)) {
+          final n = await removeEndedCombos(ref);
+          msg = n > 0
+              ? 'A combo offer in your cart has ended and was removed. Please review your cart and place the order again.'
+              : msg;
+          if (!context.mounted) return;
+        }
         // Sold out / price changed / delisted: refresh the cart like the web does.
         if (isCartStaleError(error)) {
           final server = (error as ValidationError).message;
@@ -960,7 +969,9 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     final String mktDeliveryLabel;
     if (deliveryAddress == null || deliveryAddress.latitude == null || deliveryAddress.longitude == null) {
       mktDeliveryLabel = 'Choose a location';
-    } else if (deliveryQuoteAsync == null || deliveryQuoteAsync.isLoading) {
+    } else if (deliveryQuote == null && (deliveryQuoteAsync == null || deliveryQuoteAsync.isLoading)) {
+      // Only the very first quote shows this. After a cart change the previous fee stays on screen until the new one
+      // arrives (the order itself is re-priced by the server at checkout), so the cart no longer flickers.
       mktDeliveryLabel = 'Calculating...';
     } else if (deliveryQuote == null || deliveryQuote.pricingError.isNotEmpty) {
       mktDeliveryLabel = 'Pick exact location';

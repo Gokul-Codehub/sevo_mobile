@@ -105,12 +105,8 @@ class _SevoniqSplashState extends State<SevoniqSplash> with TickerProviderStateM
       // startup work failed: leave the splash, the caller handles the state
     }
     if (!mounted) return;
-    try {
-      await _exit.forward().orCancel;
-    } on TickerCanceled {
-      return;
-    }
-    if (!mounted) return;
+    // No fade-out here: it faded the whole screen to a blank white page that stayed up while Home was being built.
+    // The splash now stays fully on screen until Home replaces it (the route transition does the hand-over).
     widget.onFinished();
   }
 

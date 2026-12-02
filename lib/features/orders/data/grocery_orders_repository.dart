@@ -273,12 +273,16 @@ class QuoteDestination {
         if (address.isNotEmpty) 'delivery_address': address,
       };
 
-  @override
-  bool operator ==(Object other) =>
-      other is QuoteDestination && other.type == type && other.lat == lat && other.lng == lng && other.address == address;
+  // The provider key compares the place only to ~11 m (4 decimals), so GPS jitter does not trigger a brand new quote.
+  // The real coordinates are still what is sent to the server.
+  static double? _r(double? v) => v == null ? null : (v * 10000).roundToDouble() / 10000;
 
   @override
-  int get hashCode => Object.hash(type, lat, lng, address);
+  bool operator ==(Object other) =>
+      other is QuoteDestination && other.type == type && _r(other.lat) == _r(lat) && _r(other.lng) == _r(lng) && other.address == address;
+
+  @override
+  int get hashCode => Object.hash(type, _r(lat), _r(lng), address);
 }
 
 class PickupAvailability {
@@ -1162,6 +1166,12 @@ final marketplaceDeliveryQuoteProvider =
     FutureProvider.autoDispose.family<MarketplaceQuote?, ({QuoteDestination destination, String coupon})>((ref, key) async {
   final items = marketplaceLines(ref.watch(cartProvider));
   if (items.isEmpty) return null;
+  // Wait a moment first: quick + / - taps rebuild this provider, and only the LAST one should reach the server
+  // (before, every tap sent its own full quote).
+  var superseded = false;
+  ref.onDispose(() => superseded = true);
+  await Future<void>.delayed(const Duration(milliseconds: 350));
+  if (superseded) return null;
   return ref.read(groceryOrdersRepositoryProvider).quote(
         items,
         couponCode: key.coupon.isEmpty ? null : key.coupon,

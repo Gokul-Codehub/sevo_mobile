@@ -52,6 +52,25 @@ Future<void> sevoFirebaseBackgroundHandler(RemoteMessage message) async {
   // so the system shows nothing by itself and this handler posts or updates the sticky card.
   final data = {for (final e in message.data.entries) e.key: e.value?.toString() ?? ''};
   if (data['type'] == 'live_status') await applyLiveStatus(data);
+  if (data['type'] == 'rich_campaign') await applyRichCampaign(data);
+}
+
+/// Shows a marketing push the server sent as data only (`type=rich_campaign`): title, a multi-line body (one offer per
+/// line), an optional banner `image_url` (https) and a `route`. Built here so the whole text and the banner are shown
+/// together, like the big grocery apps. `event_key` stops the same campaign showing twice.
+Future<void> applyRichCampaign(Map<String, String> data) async {
+  final title = (data['title'] ?? '').trim();
+  if (title.isEmpty) return;
+  final image = (data['image_url'] ?? '').trim();
+  final route = (data['route'] ?? '').trim();
+  final key = (data['event_key'] ?? '').trim();
+  await NotificationService.instance.show(
+    title: title,
+    body: data['body'] ?? '',
+    routePayload: route.startsWith('/') ? route : null,
+    dedupeKey: key.isEmpty ? null : key,
+    imageUrl: image.startsWith('https://') ? image : null,
+  );
 }
 
 /// Posts, updates or removes the always-on tracking card from a `live_status` push.

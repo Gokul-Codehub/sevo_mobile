@@ -16,7 +16,36 @@ const Set<String> kCartStaleCodes = {
   'CART_VALIDATION_FAILED',
 };
 
-bool isCartStaleError(Object? error) => error is ValidationError && kCartStaleCodes.contains((error.code ?? '').toUpperCase());
+/// The server refused the order because a combo offer in the cart has ended (its Seller Hub schedule is over): code
+/// `BASKET_OFFER_ENDED`, or its message ("A combo offer ... has ended").
+bool isComboEndedError(Object? error) {
+  if (error is! ValidationError) return false;
+  if ((error.code ?? '').toUpperCase() == 'BASKET_OFFER_ENDED') return true;
+  return error.message.toLowerCase().contains('combo offer');
+}
+
+/// Removes from the cart every combo whose offer has ended. Asks the server about each combo in the cart (an ended
+/// offer answers "not found"); a combo is kept when the answer is only a network problem. Returns how many were removed.
+Future<int> removeEndedCombos(WidgetRef ref) async {
+  final items = ref.read(cartProvider);
+  final keys = <String>{for (final i in items) ?i.comboKey};
+  if (keys.isEmpty) return 0;
+  final repo = ref.read(marketplaceCatalogRepositoryProvider);
+  final notifier = ref.read(cartProvider.notifier);
+  var removed = 0;
+  for (final key in keys) {
+    final id = ComboKey.parse(key)?.basketId;
+    if (id == null) continue;
+    final r = await repo.getBasketDetail(id);
+    if (r is Failure<MarketplaceBasket> && r.error is! NetworkError) {
+      notifier.removeCombo(key);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+bool isCartStaleError(Object? error) = error is ValidationError && kCartStaleCodes.contains((error.code ?? '').toUpperCase());
 
 /// What a refreshed cart line becomes: the fresh product, or null to drop it (no longer sold / out of stock).
 /// Pure, so the rule is testable: quantity never exceeds what is in stock now.
