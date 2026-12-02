@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart' show Firebase;
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import '../foundation/firebase_bootstrap.dart';
+import '../services/notification_service.dart';
 
 /// A push message reduced to plain Dart (the manager never sees Firebase types, so it is testable
 /// and the rest of the app does not depend on the Firebase SDK).
@@ -15,6 +16,12 @@ class PushMessage {
   final Map<String, String> data;
 
   String get type => data['type'] ?? '';
+  /// Optional picture for the notification (server sends `image_url`). Only https links are used.
+  String? get imageUrl {
+    final u = (data['image_url'] ?? '').trim();
+    return u.startsWith('https://') ? u : null;
+  }
+
   /// `route` wins. Otherwise a product campaign can send just `product_slug` (optionally `type=product`).
   String? get route {
     final r = data['route'];
@@ -40,7 +47,34 @@ abstract class PushMessaging {
 /// Runs in a background isolate when a message arrives while the app is closed. The system already
 /// shows the notification (the server sends a notification block), so there is nothing to do here.
 @pragma('vm:entry-point')
-Future<void> sevoFirebaseBackgroundHandler(RemoteMessage message) async {}
+Future<void> sevoFirebaseBackgroundHandler(RemoteMessage message) async {
+  // Live delivery / technician card: the server sends these as data-only messages (no notification block),
+  // so the system shows nothing by itself and this handler posts or updates the sticky card.
+  final data = {for (final e in message.data.entries) e.key: e.value?.toString() ?? ''};
+  if (data['type'] == 'live_status') await applyLiveStatus(data);
+}
+
+/// Posts, updates or removes the always-on tracking card from a `live_status` push.
+/// Data keys: `live_id` (unique number per order/booking), `action` (`update` | `cancel`), `title`, `body`, `route`.
+/// Used both by the background handler and by the foreground path.
+Future<void> applyLiveStatus(Map<String, String> data) async {
+  final id = int.tryParse(data['live_id'] ?? '');
+  if (id == null) return;
+  final service = NotificationService.instance;
+  if (data['action'] == 'cancel') {
+    await service.cancelLive(id);
+    return;
+  }
+  final title = (data['title'] ?? '').trim();
+  if (title.isEmpty) return;
+  final route = (data['route'] ?? '').trim();
+  await service.showLive(
+    bookingId: id,
+    title: title,
+    body: data['body'] ?? '',
+    routePayload: route.startsWith('/') ? route : null,
+  );
+}
 
 PushMessage _convert(RemoteMessage m) => PushMessage(
       title: m.notification?.title,

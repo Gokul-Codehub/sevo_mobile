@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../routing/app_router.dart' show rootNavigatorKey;
 
@@ -260,28 +264,60 @@ class NotificationService {
     required String body,
     String? routePayload,
     String? dedupeKey,
+    String? imageUrl,
   }) async {
     if (!claim(dedupeKey)) return; // already alerted for this event
     if (!_initialized) await initialize();
+    final picture = imageUrl == null ? null : await _downloadPicture(imageUrl);
     try {
       await _plugin.show(
         _nextId++,
         title,
         body,
-        const NotificationDetails(
+        NotificationDetails(
           android: AndroidNotificationDetails(
             _channelId,
             _channelName,
             channelDescription: _channelDescription,
             importance: Importance.high,
             priority: Priority.high,
+            styleInformation: picture == null
+                ? null
+                : BigPictureStyleInformation(
+                    FilePathAndroidBitmap(picture),
+                    contentTitle: title,
+                    summaryText: body,
+                    hideExpandedLargeIcon: true,
+                  ),
           ),
-          iOS: DarwinNotificationDetails(),
+          iOS: const DarwinNotificationDetails(),
         ),
         payload: routePayload,
       );
     } catch (e) {
       debugPrint('[NotificationService] Failed to show notification: $e');
+    }
+  }
+
+  /// Downloads a notification picture (https only, 4 s limit, 600 KB cap) to a temp file. Returns null on any
+  /// problem, in which case the notification is shown without a picture.
+  Future<String?> _downloadPicture(String url) async {
+    try {
+      if (!url.startsWith('https://')) return null;
+      final res = await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 4),
+        receiveTimeout: const Duration(seconds: 4),
+        responseType: ResponseType.bytes,
+      )).get<List<int>>(url);
+      final bytes = res.data;
+      if (bytes == null || bytes.isEmpty || bytes.length > 600 * 1024) return null;
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/push_${url.hashCode.abs()}.jpg');
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    } catch (e) {
+      debugPrint('[NotificationService] Picture download failed: $e');
+      return null;
     }
   }
 }

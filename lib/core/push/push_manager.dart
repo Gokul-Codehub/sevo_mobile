@@ -91,6 +91,7 @@ class PushManager {
     required this.onAppUpdate,
     required this.onNavigate,
     required this.showLocal,
+    this.showLocalRich,
     this.onInboxChanged,
     this.onInAppBanner,
     this.onForceLogout,
@@ -107,6 +108,8 @@ class PushManager {
   final void Function() onAppUpdate;
   final void Function(String route) onNavigate;
   final Future<void> Function(String title, String body, String? route, String? eventKey) showLocal;
+  /// Same as [showLocal] but with a picture (big-picture style). Used when the push carries an `image_url`.
+  final Future<void> Function(String title, String body, String? route, String? eventKey, String? imageUrl)? showLocalRich;
 
   /// A push arrived while the app is open: refresh the notification list / bookings so they are up to date.
   final void Function()? onInboxChanged;
@@ -178,13 +181,24 @@ class PushManager {
       onAppUpdate(); // the update dialog appears in the app; no duplicate system notification
       return;
     }
+    if (m.type == 'live_status') {
+      unawaited(applyLiveStatus(m.data)); // sticky tracking card; no banner or second notification
+      return;
+    }
     final title = m.title, body = m.body;
     // On iOS the system already presented it (see FirebasePushMessaging); only Android needs a local notification.
     if (StoreInfo.isIos) return;
     onInboxChanged?.call();
     final eventKey = (m.data['event_key'] ?? '').toString();
     if (title != null && title.isNotEmpty && eventKey.isEmpty) onInAppBanner?.call(title, body ?? '', safeRoute(m.route));
-    if (title != null && title.isNotEmpty) unawaited(showLocal(title, body ?? '', safeRoute(m.route), m.data['event_key']));
+    if (title != null && title.isNotEmpty) {
+      final img = m.imageUrl;
+      if (img != null && showLocalRich != null) {
+        unawaited(showLocalRich!(title, body ?? '', safeRoute(m.route), m.data['event_key'], img));
+      } else {
+        unawaited(showLocal(title, body ?? '', safeRoute(m.route), m.data['event_key']));
+      }
+    }
   }
 
   void handleTap(PushMessage m) {
@@ -260,6 +274,8 @@ final pushManagerProvider = Provider<PushManager>((ref) {
     },
     showLocal: (title, body, route, eventKey) =>
         NotificationService.instance.show(title: title, body: body, routePayload: route, dedupeKey: eventKey),
+    showLocalRich: (title, body, route, eventKey, imageUrl) => NotificationService.instance
+        .show(title: title, body: body, routePayload: route, dedupeKey: eventKey, imageUrl: imageUrl),
     onInAppBanner: (title, body, route) {
       final overlay = rootNavigatorKey.currentState?.overlay;
       if (overlay == null) return;

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +9,7 @@ import '../../config/env.dart';
 import '../../core/storage/secure_storage.dart';
 import '../../features/auth/domain/auth_notifier.dart';
 import '../../features/app_update/data/app_version_repository.dart' show AppUpdateStore;
+import '../storage/disk_get_cache.dart';
 import '../analytics/performance_monitor.dart';
 import 'auth_interceptor.dart';
 import 'error_interceptor.dart';
@@ -85,17 +89,93 @@ class ApiClient {
     return '/api/$p';
   }
 
+  // ── Saved copy of a few public answers (stale-while-revalidate) ───────────
+  // The home settings and the category list are the same for everyone and change rarely. A copy is kept on the phone's
+  // disk; a cold start answers from it at once and refreshes in the background (see [cacheUpdates]), so closing the app
+  // completely no longer means waiting for the whole network round trip again.
+  static const _savedPaths = ['/api/settings/homepage/', '/api/catalog/categories/', '/api/marketplace/categories/'];
+  static const _savedMaxAge = Duration(days: 7);
+  static const _savedFresh = Duration(seconds: 30);
+  static final _cacheUpdates = StreamController<String>.broadcast();
+
+  /// Emits the request path whenever a background refresh brought newer data than the saved copy.
+  static Stream<String> get cacheUpdates => _cacheUpdates.stream;
+
+  final _refreshing = <String>{};
+
+  static bool _isSaved(String path) => _savedPaths.any(path.startsWith);
+
+  static String _savedKey(String path, Map<String, dynamic>? query) {
+    final q = query == null || query.isEmpty
+        ? ''
+        : (query.entries.map((e) => '${e.key}=${e.value}').toList()..sort()).join('&');
+    return '$path?$q';
+  }
+
+  Future<void> _refreshSaved(String path, Map<String, dynamic>? query, String key, dynamic old) async {
+    if (!_refreshing.add(key)) return;
+    try {
+      final r = await _dio.get<dynamic>(path, queryParameters: query);
+      final data = r.data;
+      if (r.statusCode == 200 && (data is Map || data is List)) {
+        await DiskGetCache.write(key, data);
+        if (jsonEncode(data) != jsonEncode(old)) _cacheUpdates.add(path);
+      }
+    } catch (_) {
+      // Keep showing the saved copy.
+    } finally {
+      _refreshing.remove(key);
+    }
+  }
+
   // ── GET ──────────────────────────────────────────────────────────────────
   Future<Response<T>> get<T>(
     String path, {
     Map<String, dynamic>? queryParameters,
     Options? options,
-  }) =>
-      _dio.get<T>(
-        _normalizePath(path),
-        queryParameters: queryParameters,
-        options: options,
-      );
+  }) async {
+    final full = _normalizePath(path);
+    if (options != null || !_isSaved(full)) {
+      return _dio.get<T>(full, queryParameters: queryParameters, options: options);
+    }
+    final key = _savedKey(full, queryParameters);
+    final saved = await DiskGetCache.read(key);
+    Response<T>? fromSaved() {
+      if (saved == null) return null;
+      try {
+        return Response<T>(
+          data: saved.body as T,
+          statusCode: 200,
+          requestOptions: RequestOptions(path: full, queryParameters: queryParameters),
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    if (saved != null) {
+      final age = DateTime.now().millisecondsSinceEpoch - saved.savedAt;
+      if (age >= 0 && age < _savedMaxAge.inMilliseconds) {
+        final answer = fromSaved();
+        if (answer != null) {
+          if (age > _savedFresh.inMilliseconds) {
+            unawaited(_refreshSaved(full, queryParameters, key, saved.body));
+          }
+          return answer;
+        }
+      }
+    }
+    try {
+      final r = await _dio.get<T>(full, queryParameters: queryParameters);
+      final data = r.data;
+      if (r.statusCode == 200 && (data is Map || data is List)) unawaited(DiskGetCache.write(key, data));
+      return r;
+    } catch (_) {
+      final stale = fromSaved();
+      if (stale != null) return stale;
+      rethrow;
+    }
+  }
 
   // ── POST ─────────────────────────────────────────────────────────────────
   Future<Response<T>> post<T>(

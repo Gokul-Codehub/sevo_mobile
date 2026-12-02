@@ -316,7 +316,11 @@ class SearchEntity {
     this.route = const {},
     this.categoryId,
     this.serviceId,
+    this.matchType,
   });
+
+  /// How the server matched this hit (exact | synonym | related | partial | fuzzy). Null from servers still on the old ranking.
+  final String? matchType;
 
   /// category | service | package | product | goods_tier
   final String type;
@@ -366,6 +370,7 @@ class SearchEntity {
       route: j['route'] is Map ? Map<String, dynamic>.from(j['route'] as Map) : const {},
       categoryId: int.tryParse((j['category_id'] ?? '').toString()),
       serviceId: int.tryParse((j['service_id'] ?? '').toString()),
+      matchType: _s(j['match_type']),
     );
   }
 }
@@ -390,7 +395,19 @@ class SearchPageState {
     this.loading = true,
     this.loadingMore = false,
     this.error,
+    this.didYouMean,
+    this.serverMessage,
+    this.relatedIds = const {},
   });
+
+  /// The server's own spelling suggestion ("tomatto" -> "tomato"), when it corrected the query.
+  final String? didYouMean;
+
+  /// The server's note about the results ("No exact match for 'milk'. Showing related items.").
+  final String? serverMessage;
+
+  /// Product ids (as ServiceItem ids) the server marked as related / partial matches, so they can be labelled.
+  final Set<int> relatedIds;
 
   final List<SearchEntity> categories;
   final List<SearchEntity> services;
@@ -443,6 +460,9 @@ class SearchPageState {
     bool? loadingMore,
     Object? error,
     bool clearError = false,
+    String? didYouMean,
+    String? serverMessage,
+    Set<int>? relatedIds,
   }) =>
       SearchPageState(
         categories: categories ?? this.categories,
@@ -459,6 +479,9 @@ class SearchPageState {
         loading: loading ?? this.loading,
         loadingMore: loadingMore ?? this.loadingMore,
         error: clearError ? null : (error ?? this.error),
+        didYouMean: didYouMean ?? this.didYouMean,
+        serverMessage: serverMessage ?? this.serverMessage,
+        relatedIds: relatedIds ?? this.relatedIds,
       );
 }
 
@@ -606,6 +629,10 @@ class SearchPager extends StateNotifier<SearchPageState> {
   /// not throw them away.
   bool _synonymApplied = false;
 
+  /// The server ranked this query with the new search (hits carry `match_type`). It already keeps results relevant and
+  /// orders them, so the phone must not re-filter or re-order them.
+  bool _serverRanked = false;
+
   /// Groceries: the page just read had no real match (only filler), and how many such pages came in a row.
   bool _pageHadNoMatch = false;
   int _emptyPages = 0;
@@ -651,11 +678,16 @@ class SearchPager extends StateNotifier<SearchPageState> {
           .map((m) => SearchEntity.fromJson(Map<String, dynamic>.from(m)))
           .where((e) => e.title.isNotEmpty)
           .toList();
+      if (page == 1) _serverRanked = entities.any((e) => e.matchType != null);
+      final dym = body is Map ? (body['did_you_mean'] ?? '').toString().trim() : '';
+      final note = body is Map ? (body['message'] ?? '').toString().trim() : '';
 
       var next = state.copyWith(
         page: page,
         hasNext: pg['has_next'] == true,
-        total: int.tryParse('${pg['total'] ?? ''}') ?? state.total,
+        total: int.tryParse('${(body is Map ? body['total'] : null) ?? pg['total'] ?? ''}') ?? state.total,
+        didYouMean: page == 1 && _serverRanked && dym.isNotEmpty ? dym : null,
+        serverMessage: page == 1 && _serverRanked && note.isNotEmpty ? note : null,
         loading: false,
         loadingMore: false,
         clearError: true,
@@ -671,7 +703,7 @@ class SearchPager extends StateNotifier<SearchPageState> {
         // really matches) no loosely related filler.
         entities = entities.where((e) => !_isGroceryEntity(e)).toList();
         final svc = entities.where((e) => e.type == 'package' || e.type == 'service').toList();
-        if (page == 1) _strictSvc = !_synonymApplied && svc.any((e) => serviceEntityMatches(e, query));
+        if (page == 1) _strictSvc = !_synonymApplied && !_serverRanked && svc.any((e) => serviceEntityMatches(e, query));
         if (_strictSvc) {
           entities = entities
               .where((e) => (e.type != 'package' && e.type != 'service') || serviceEntityMatches(e, query))
@@ -715,9 +747,10 @@ class SearchPager extends StateNotifier<SearchPageState> {
         }
       } else {
         final brands = {...next.brands};
+        final related = {...next.relatedIds};
         final items = <ServiceItem>[];
         final all = entities.where((e) => e.type == 'product' && e.entityId != 0).toList();
-        if (page == 1) _strict = !_synonymApplied && all.any((e) => entityMatchesQuery(e, query));
+        if (page == 1) _strict = !_synonymApplied && !_serverRanked && all.any((e) => entityMatchesQuery(e, query));
         final kept = _strict ? all.where((e) => entityMatchesQuery(e, query)).toList() : all;
         // A whole page of loosely related filler used to end the list here, hiding real matches further down. Now the
         // next page (up to three in a row) is read instead, see the end of this method.
@@ -730,6 +763,7 @@ class SearchPager extends StateNotifier<SearchPageState> {
           if (!_seenTitles.add('${e.entityId}|${cleanKeyword(e.title)}|${(e.packLabel ?? '').trim().toLowerCase()}')) continue;
           final item = _productFromEntity(e);
           brands[item.id] = _splitSubtitle(e.subtitle).brand;
+          if (e.matchType == 'related' || e.matchType == 'partial') related.add(item.id);
           items.add(item);
         }
         next = next.copyWith(
@@ -742,6 +776,7 @@ class SearchPager extends StateNotifier<SearchPageState> {
         next = next.copyWith(
           products: merge(next.products, items, (s) => s.id),
           brands: brands,
+          relatedIds: related,
           // With filler dropped the server's total no longer applies.
           total: _strict ? 0 : null,
         );

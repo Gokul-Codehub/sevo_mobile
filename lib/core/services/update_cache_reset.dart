@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../shared/widgets/app_remote_image.dart';
+import '../storage/disk_get_cache.dart';
 import '../utils/app_logger.dart';
 
 /// Clears the app's CACHES the first time it runs after an update (an in-place update, no uninstall).
@@ -64,6 +65,11 @@ class UpdateCacheReset {
           await _storage.delete(key: key);
         }
       }
+    } catch (_) {}
+
+    // 2b. The saved copies of public GET answers (home settings, categories).
+    try {
+      await DiskGetCache.clear();
     } catch (_) {}
 
     // 3. The app's temporary / cache folder (downloaded files, shared images, leftovers).

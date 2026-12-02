@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../auth/domain/auth_models.dart';
@@ -15,8 +17,15 @@ import 'marketplace_cart.dart';
 
 /// State notifier for customer shopping cart with persistent local storage.
 class CartNotifier extends Notifier<List<CartItem>> {
+  Timer? _syncTimer;
+
+  /// True once this session has sent a non-empty grocery cart to the server. Only then may an emptied cart clear the
+  /// server copy, so signing in on a fresh phone never wipes a cart saved from the website.
+  bool _syncedGroceryLines = false;
+
   @override
   List<CartItem> build() {
+    ref.onDispose(() => _syncTimer?.cancel());
     _loadFromStorage();
     return const [];
   }
@@ -56,6 +65,36 @@ class CartNotifier extends Notifier<List<CartItem>> {
       }
     } catch (_) {
       // Storage unavailable in unit test harness
+    }
+    _scheduleServerSync();
+  }
+
+  /// Keeps the server's copy of the grocery cart close to the phone's (10 s after the last change), so cart reminders and
+  /// price-drop alerts can see carts that were never checked out. The server prices every line itself. Failures are
+  /// ignored: the phone's cart is the one the customer sees and orders from.
+  void _scheduleServerSync() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(seconds: 10), _syncToServer);
+  }
+
+  Future<void> _syncToServer() async {
+    try {
+      final signedIn = switch (ref.read(authProvider)) {
+        AuthAuthenticated(:final user) => !user.isGuest,
+        _ => false,
+      };
+      if (!signedIn) return;
+      final entries = marketplaceCartEntries(state);
+      final api = ref.read(apiClientProvider);
+      if (entries.isNotEmpty) {
+        await api.post('/carts/marketplace/replace/', data: {'items': [for (final e in entries) e.toJson()]});
+        _syncedGroceryLines = true;
+      } else if (_syncedGroceryLines) {
+        await api.post('/carts/marketplace/clear/', data: <String, dynamic>{});
+        _syncedGroceryLines = false;
+      }
+    } catch (_) {
+      // Keep going; the next change tries again.
     }
   }
 

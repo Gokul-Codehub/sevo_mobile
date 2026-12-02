@@ -7,6 +7,7 @@ import '../../../../shared/layout/responsive.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
+import '../../../../core/network/api_client.dart';
 import '../../domain/catalog_models.dart';
 import '../../domain/search_keywords.dart';
 import '../widgets/product_card.dart';
@@ -504,6 +505,29 @@ class _ExploreOtherSection extends ConsumerWidget {
 }
 
 /// "Did you mean ...?" line shown above an empty result.
+/// The server's own note on the results: a spelling correction ("Showing results for tomato") and / or why the list
+/// holds related items ("No exact match for 'milk'. Showing related items.").
+class _ServerNotice extends StatelessWidget {
+  const _ServerNotice({required this.state});
+
+  final SearchPageState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = <String>[
+      if (state.didYouMean != null) 'Showing results for "${state.didYouMean}"',
+      if (state.serverMessage != null) state.serverMessage!,
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Text(
+        lines.join('\n'),
+        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+      ),
+    );
+  }
+}
+
 class _DidYouMean extends ConsumerWidget {
   const _DidYouMean({required this.query, required this.mode});
 
@@ -722,6 +746,25 @@ class GrocerySearchResultsScreen extends ConsumerStatefulWidget {
 
 class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScreen> {
   final _scroll = ScrollController();
+  final _searchSession = 'app_${DateTime.now().millisecondsSinceEpoch}';
+
+  /// Tells the server which result was opened and where it sat in the list, so search quality can be measured.
+  /// Never blocks or fails the tap.
+  void _logResultOpened(ServiceItem item, int position) {
+    const offset = 800000000;
+    if (item.id < offset) return;
+    try {
+      ref.read(apiClientProvider).post('/search/events/', data: {
+        'event_type': 'result_opened',
+        'query_text': _key.q,
+        'entity_type': 'product',
+        'entity_id': item.id - offset,
+        'position': position,
+        'session_id': _searchSession,
+        'metadata': {'source': 'search_results', 'device': 'flutter_app'},
+      }).then<void>((_) {}, onError: (Object _) {});
+    } catch (_) {}
+  }
   late final _Key _key = (q: widget.query.trim(), mode: SearchMode.groceries);
 
   @override
@@ -796,6 +839,8 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
             SliverToBoxAdapter(
               child: _RefineBar(keyArg: _key, items: st.products, brands: st.brands),
             ),
+            if (st.serverMessage != null || st.didYouMean != null)
+              SliverToBoxAdapter(child: _ServerNotice(state: st)),
             if (items.isNotEmpty)
               SliverToBoxAdapter(
                 child: _resultsHeader(
@@ -830,7 +875,16 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
                     delegate: SliverChildBuilderDelegate(
                       (context, i) => FadeSlideIn(
                         index: i,
-                        child: RepaintBoundary(child: ProductCard(service: items[i])),
+                        child: RepaintBoundary(
+                          child: ProductCard(
+                            service: items[i],
+                            onTap: () {
+                              _logResultOpened(items[i], i + 1);
+                              final slug = items[i].slug.isNotEmpty ? items[i].slug : 'svc-${items[i].id}';
+                              context.push('/products/$slug', extra: items[i]);
+                            },
+                          ),
+                        ),
                       ),
                       childCount: items.length,
                     ),
