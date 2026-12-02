@@ -16,6 +16,7 @@ import '../../domain/marketplace_cart.dart';
 import '../../domain/marketplace_cart_refresh.dart';
 import '../../../orders/data/grocery_orders_repository.dart';
 import '../../../orders/data/marketplace_online_payment.dart' show paymentLauncherProvider;
+import '../../../orders/presentation/payment_progress_overlay.dart';
 import '../../../../core/errors/api_error.dart';
 import '../../../../core/errors/error_manager.dart';
 import '../../../../core/utils/image_url_helper.dart';
@@ -543,9 +544,42 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     // was rebuilt or closed while the customer was paying. Money has moved, so the lines must not stay behind.
     final cartNotifier = ref.read(cartProvider.notifier);
     final startedAt = DateTime.now().subtract(const Duration(seconds: 30));
+    // While an online payment is pending (UPI often takes a few minutes to confirm) show a spinner card, then an
+    // "Order placed" check, instead of leaving the customer on a silent screen who might pay a second time.
+    final payPhase = ValueNotifier<PaymentPhase>(PaymentPhase.idle);
+    Future<void>? payDialog;
+    var payDialogOpen = false;
+    void closePayDialog() {
+      if (payDialogOpen && context.mounted) {
+        payDialogOpen = false;
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
+    void onPayPhase(PaymentPhase p) {
+      payPhase.value = p;
+      if (p == PaymentPhase.idle) {
+        closePayDialog();
+      } else if (!payDialogOpen && context.mounted) {
+        payDialogOpen = true;
+        payDialog = showPaymentProgressDialog(context, payPhase, onViewBookings: closePayDialog);
+      }
+    }
     var result = online
-        ? await repo.payOnline(items, checkout, launcher: ref.read(paymentLauncherProvider))
+        ? await repo.payOnline(items, checkout, launcher: ref.read(paymentLauncherProvider), onPhase: onPayPhase)
         : await repo.place(items, checkout);
+    if (payDialogOpen) {
+      if (result is Success) {
+        // Let the customer see the "Order placed" check for a moment before moving on.
+        payPhase.value = PaymentPhase.success;
+        await Future<void>.delayed(const Duration(milliseconds: 1600));
+        closePayDialog();
+      } else if (payPhase.value == PaymentPhase.unconfirmed) {
+        // Wait for the customer to read it and tap "View My Bookings".
+        await payDialog;
+      } else {
+        closePayDialog();
+      }
+    }
     // The answer can be lost (slow network, timeout) after the server has already placed the order. Before telling the
     // customer it failed, look at their orders: if one was placed just now, treat it as placed (and empty the cart).
     if (result is Failure<List<GroceryOrder>> && (result.error is NetworkError || result.error is ParseError)) {

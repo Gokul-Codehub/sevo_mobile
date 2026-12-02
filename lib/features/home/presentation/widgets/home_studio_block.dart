@@ -103,13 +103,17 @@ List<Widget>? homeStudioContentSlivers(WidgetRef ref, String pageKey, {Widget? f
   }
   if (page == null || page.useLegacy || page.sections.isEmpty) return null;
   return [
-    SliverToBoxAdapter(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final section in page.sections)
-            StudioSectionView(key: ValueKey(section.id), section: section, pageKey: pageKey),
-        ],
+    // A lazy list, not one big Column: only the sections on screen (plus the scroll view's cacheExtent ahead) are
+    // built, so only THEIR products and images are requested. Sections further down load as the customer scrolls
+    // toward them. A Column inside a SliverToBoxAdapter built every section at once, so Home fired every request
+    // on the page together and the visible part had to wait in the same queue.
+    SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (context, i) {
+          final section = page.sections[i];
+          return StudioSectionView(key: ValueKey(section.id), section: section, pageKey: pageKey);
+        },
+        childCount: page.sections.length,
       ),
     ),
     const SliverToBoxAdapter(child: SizedBox(height: 14)),

@@ -18,6 +18,12 @@ import '../../booking/domain/marketplace_cart.dart';
 import '../../payment/domain/payment_models.dart' show PaymentOrder;
 import 'marketplace_online_payment.dart';
 
+/// Where an online payment is, so the screen can show the customer what is happening instead of a blank wait.
+/// [idle] = nothing to show. [confirming] = the gateway said "pending" / the confirmation has not reached us yet: show a
+/// spinner and keep waiting (the order is created the moment the gateway confirms). [success] = order placed.
+/// [unconfirmed] = we waited a long time without confirmation: tell the customer their money is safe and where to look.
+enum PaymentPhase { idle, confirming, success, unconfirmed }
+
 /// The stages of a grocery order, in the order the seller and rider move it through (same five steps as the web
 /// order tracker). `cancelled` sits outside the line.
 enum OrderStage { confirmed, packing, readyForPickup, outForDelivery, delivered, cancelled }
@@ -1012,7 +1018,12 @@ class GroceryOrdersRepository {
     List<CartItem> items,
     MarketplaceCheckout checkout, {
     required PaymentLauncher launcher,
+    void Function(PaymentPhase phase)? onPhase,
+    Duration confirmTimeout = const Duration(minutes: 6),
+    Duration pollInterval = const Duration(seconds: 5),
   }) async {
+    // Orders created after this moment can only be the one being paid for now.
+    final startedAt = DateTime.now().subtract(const Duration(seconds: 15));
     final entries = marketplaceCartEntries(items);
     if (entries.isEmpty) return const Failure(ValidationError('Your cart has nothing that can be ordered.'));
     PaymentOrder order;
@@ -1034,7 +1045,20 @@ class GroceryOrdersRepository {
 
     final done = await launcher.launch(order, name: checkout.name, email: checkout.email, phone: checkout.phone);
     if (!done.askServer) {
-      return Failure(ValidationError(done.message ?? 'Payment was not completed. You have not been charged.'));
+      // The customer closed the payment screen: nothing was paid, say so straight away.
+      if (done.cancelledByUser) {
+        return Failure(ValidationError(done.message ?? 'Payment was not completed. You have not been charged.'));
+      }
+      // Any other gateway error can still end with money captured (UPI left "pending", bank timeout). Wait briefly and
+      // look for an order before telling the customer it failed - and never invite a second payment while unsure.
+      onPhase?.call(PaymentPhase.confirming);
+      final placed = await _waitForOrders(startedAt, timeout: const Duration(seconds: 45), interval: pollInterval);
+      if (placed.isNotEmpty) {
+        onPhase?.call(PaymentPhase.success);
+        return Success(placed);
+      }
+      onPhase?.call(PaymentPhase.idle);
+      return Failure(ValidationError('${done.message ?? 'Payment was not completed.'} If money was deducted, your order will appear in My Bookings shortly - please check there before paying again.'));
     }
     try {
       final response = await api.post('/orders/marketplace/checkout/verify-payment/', data: {
@@ -1051,10 +1075,34 @@ class GroceryOrdersRepository {
       });
     } on Exception catch (e) {
       final err = _err(e);
-      // The customer may have paid: the gateway also tells the server directly, so the order can still appear.
-      return Failure(err is NetworkError
-          ? const ValidationError('We could not confirm your payment yet. If money was deducted, your order will appear in My Bookings shortly.', code: 'PAYMENT_UNCONFIRMED')
-          : err);
+      // The gateway says the payment is still pending, or the confirmation did not reach us. The customer may have
+      // paid: the gateway also tells the server directly, so the order can still appear in a few minutes. Show the
+      // customer a "confirming" screen and keep checking, instead of an error they can only guess about.
+      onPhase?.call(PaymentPhase.confirming);
+      final placed = await _waitForOrders(startedAt, timeout: confirmTimeout, interval: pollInterval);
+      if (placed.isNotEmpty) {
+        onPhase?.call(PaymentPhase.success);
+        return Success(placed);
+      }
+      onPhase?.call(PaymentPhase.unconfirmed);
+      debugPrint('[Payment] still unconfirmed after ${confirmTimeout.inSeconds}s: $err');
+      return const Failure(ValidationError('We could not confirm your payment yet. If money was deducted, your order will appear in My Bookings shortly.', code: 'PAYMENT_UNCONFIRMED'));
+    }
+  }
+
+  /// Checks the customer's orders every [interval] until one placed after [since] shows up, or [timeout] passes.
+  /// Returns the new orders (empty when none appeared). Never throws: a failed check is just tried again.
+  Future<List<GroceryOrder>> _waitForOrders(DateTime since, {required Duration timeout, required Duration interval}) async {
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      try {
+        final placed = await recentOrdersSince(since);
+        if (placed.isNotEmpty) return placed;
+      } catch (e) {
+        debugPrint('[Payment] order check failed, will retry: $e');
+      }
+      if (DateTime.now().add(interval).isAfter(deadline)) return const [];
+      await Future<void>.delayed(interval);
     }
   }
 

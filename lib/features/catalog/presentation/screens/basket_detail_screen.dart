@@ -911,10 +911,6 @@ class _OptionTile extends StatelessWidget {
       if (option.brand.isNotEmpty) option.brand,
       if (groceryPackLabel(option.packSize, option.unit).isNotEmpty) groceryPackLabel(option.packSize, option.unit),
     ].join(' • ');
-    final selling = option.sellingPrice;
-    final mrp = option.mrp;
-    final showMrp = mrp != null && selling != null && mrp > selling;
-
     return Opacity(
       opacity: out ? 0.5 : 1,
       child: InkWell(
@@ -989,35 +985,12 @@ class _OptionTile extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 3),
+                    // A combo shows the product, never its own price: customers see the products and ONE combo price,
+                    // so they cannot add the parts up against the combo price.
                     if (out)
                       const Text(
                         'Out of stock',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.error),
-                      )
-                    else
-                      Row(
-                        children: [
-                          if (selling != null)
-                            Text(
-                              '₹$selling',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          if (showMrp) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              'MRP ₹$mrp',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textHint,
-                                decoration: TextDecoration.lineThrough,
-                              ),
-                            ),
-                          ],
-                        ],
                       ),
                   ],
                 ),

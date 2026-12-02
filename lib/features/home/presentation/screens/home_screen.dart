@@ -547,6 +547,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               child: CustomScrollView(
           controller: _scroll,
+          // Start loading sections about one screen ahead of the scroll position, so they are ready as they arrive.
+          cacheExtent: 800,
           physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics()),
           slivers: [

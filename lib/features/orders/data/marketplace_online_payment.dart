@@ -11,8 +11,11 @@ import '../../payment/presentation/screens/paytm_checkout_screen.dart';
 /// How a gateway interaction ended. The app never decides whether money moved: [askServer] says whether the server
 /// should be asked to verify (it is the only judge); [message] is shown when there is nothing to verify.
 class PaymentCompletion {
-  const PaymentCompletion({required this.askServer, this.paymentId = '', this.signature = '', this.message});
+  const PaymentCompletion({required this.askServer, this.paymentId = '', this.signature = '', this.message, this.cancelledByUser = false});
   final bool askServer;
+  /// True only when the customer themselves closed the payment screen. Any other gateway error (UPI left pending,
+  /// network drop, bank timeout) may still end in a captured payment, so the app waits and checks before saying "failed".
+  final bool cancelledByUser;
   final String paymentId;
   final String signature;
   final String? message;
@@ -70,7 +73,14 @@ class GatewayPaymentLauncher implements PaymentLauncher {
       if (!done.isCompleted) done.complete(PaymentCompletion(askServer: true, paymentId: r.paymentId ?? '', signature: r.signature ?? ''));
     });
     rp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
-      if (!done.isCompleted) done.complete(PaymentCompletion(askServer: false, message: (r.message ?? '').isEmpty ? 'Payment was not completed.' : r.message));
+      // Razorpay reports code 2 (PAYMENT_CANCELLED) when the customer backs out of the payment screen.
+      if (!done.isCompleted) {
+        done.complete(PaymentCompletion(
+          askServer: false,
+          cancelledByUser: r.code == 2,
+          message: (r.message ?? '').isEmpty ? 'Payment was not completed.' : r.message,
+        ));
+      }
     });
     rp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse _) {});
     try {

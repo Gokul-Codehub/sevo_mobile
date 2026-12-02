@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'pack_label.dart';
 import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
@@ -14,6 +16,21 @@ import '../../logistics/domain/logistics_providers.dart' show customerLocationPr
 import '../domain/catalog_models.dart';
 import 'basket_models.dart';
 import 'recipe_models.dart';
+
+/// How long a successfully loaded catalog list stays in memory after the customer leaves the screen that showed it.
+/// Going back to Home or a category inside this window shows the list instantly instead of downloading it again.
+/// Pull-to-refresh and the live Home updates still invalidate these providers, so admin changes are never held back.
+const Duration _kCatalogTtl = Duration(minutes: 3);
+
+/// Keeps an auto-dispose provider's (successful, non-empty) result alive for [duration] after its last listener goes.
+/// Call it ONLY after a good result: a failed or empty load must not be remembered.
+extension _KeepAliveFor on AutoDisposeRef<Object?> {
+  void keepAliveFor(Duration duration) {
+    final link = keepAlive();
+    final timer = Timer(duration, link.close);
+    onDispose(timer.cancel);
+  }
+}
 
 /// Seller Hub Marketplace catalog — the REAL, admin-managed category tree
 /// for packaged groceries.
@@ -215,6 +232,7 @@ class MarketplaceProduct {
     this.packSize,
     this.mrp,
     this.primaryImage,
+    this.thumbnailUrl,
     this.images = const [],
     this.categoryId,
     this.categoryName,
@@ -251,6 +269,11 @@ class MarketplaceProduct {
   final String slug;
   final Decimal? mrp;
   final String? primaryImage;
+
+  /// A small (about 400 px) copy of the main photo, sent by the server when it has one. Cards and lists show this
+  /// instead of the full-size photo (about 200 KB each), so a list loads about ten times lighter. The detail
+  /// screen still uses the full-size gallery. Null from an older server: everything then uses [primaryImage].
+  final String? thumbnailUrl;
 
   /// Full gallery (vendor `images`), already resolved to absolute URLs and
   /// de-duplicated, with [primaryImage] first. Empty when the vendor sent
@@ -319,6 +342,7 @@ class MarketplaceProduct {
         packSize: packSize,
         mrp: mrp,
         primaryImage: primaryImage,
+        thumbnailUrl: thumbnailUrl,
         images: images,
         categoryId: categoryId,
         categoryName: categoryName,
@@ -415,7 +439,7 @@ class MarketplaceProduct {
       // names (e.g. "Oils & Ghee", which wouldn't otherwise match).
       categorySlug: 'seller_hub_groceries',
       warehouseId: warehouseId,
-      imageUrl: primaryImage,
+      imageUrl: (thumbnailUrl != null && thumbnailUrl!.isNotEmpty) ? thumbnailUrl : primaryImage,
       galleryImages: galleryImages,
       variantOptions: hasSelectableVariants
           ? [
@@ -459,6 +483,7 @@ class MarketplaceProduct {
       packSize: rawPack.isNotEmpty ? rawPack : null,
       mrp: parseDecimal(json['mrp']),
       primaryImage: _resolveSellerHubMedia(json['primary_image']),
+      thumbnailUrl: _resolveSellerHubMedia(json['thumbnail_url']),
       images: _parseGallery(json['images']),
       categoryId: int.tryParse(category['id']?.toString() ?? ''),
       categoryName: (category['name'] ?? '').toString().trim().isEmpty ? null : category['name'].toString(),
@@ -1005,6 +1030,7 @@ final marketplaceCategoryTreeProvider = FutureProvider.autoDispose<List<Marketpl
       if (kDebugMode) {
         debugPrint('[SELLER-HUB] category tree fetched: ${data.length} root departments');
       }
+      if (data.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
       return data;
     case Failure(:final error):
       if (kDebugMode) {
@@ -1092,6 +1118,7 @@ final marketplaceProductsByCategoryProvider =
   final result = await repo.getProducts(categoryId: categoryId, allPages: true);
   switch (result) {
     case Success(:final data):
+      if (data.products.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
       return data;
     case Failure():
       return MarketplaceProductPage.empty;
@@ -1107,6 +1134,7 @@ final marketplaceHomeStripProvider =
   final result = await repo.getProducts(categoryId: categoryId, pageSize: 24);
   switch (result) {
     case Success(:final data):
+      if (data.products.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
       return data;
     case Failure():
       return MarketplaceProductPage.empty;
@@ -1193,6 +1221,7 @@ final marketplaceMergedProductsProvider =
         break;
     }
   }
+  if (merged.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
   return merged;
 });
 
@@ -1223,6 +1252,7 @@ final marketplaceProductsByIdsProvider =
         break;
     }
   }
+  if (ordered.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
   return ordered;
 });
 
@@ -1339,6 +1369,7 @@ final marketplaceBasketsProvider =
   final result = await repo.getBaskets();
   switch (result) {
     case Success(:final data):
+      if (data.baskets.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
       return data.baskets;
     case Failure():
       return const [];

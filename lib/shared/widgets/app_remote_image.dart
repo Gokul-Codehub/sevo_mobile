@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart' show CacheManager, Config;
 import 'package:flutter/material.dart';
 
 import '../../core/utils/image_url_helper.dart';
@@ -51,6 +52,12 @@ class AppRemoteImage extends StatelessWidget {
   // the cooldown window (the actual problem the original fix targeted),
   // but a URL that failed once gets a fresh real attempt again shortly
   // after, so a cold-start hiccup doesn't take an image down permanently.
+  // The default image cache keeps only 200 files, so a catalog this size kept pushing earlier pictures out and
+  // downloading them again. This one holds 1000 for 30 days: a picture is downloaded once, then read from the phone.
+  static final CacheManager imageCache = CacheManager(
+    Config('sevoImages', stalePeriod: const Duration(days: 30), maxNrOfCacheObjects: 1000),
+  );
+
   static final Map<String, DateTime> _recentlyFailedUrls = {};
   static const Duration _failureCooldown = Duration(seconds: 45);
 
@@ -162,6 +169,7 @@ class AppRemoteImage extends StatelessWidget {
       // Primary: Try live production network image
       imageContent = CachedNetworkImage(
         imageUrl: resolvedUrl,
+        cacheManager: imageCache,
         width: width,
         height: height,
         fit: fit,

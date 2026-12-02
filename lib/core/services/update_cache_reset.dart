@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../shared/widgets/app_remote_image.dart';
 import '../utils/app_logger.dart';
 
 /// Clears the app's CACHES the first time it runs after an update (an in-place update, no uninstall).
@@ -45,6 +46,9 @@ class UpdateCacheReset {
     // 1. Pictures: the on-disk image cache, and the pictures held in memory.
     try {
       await DefaultCacheManager().emptyCache();
+    } catch (_) {}
+    try {
+      await AppRemoteImage.imageCache.emptyCache();
     } catch (_) {}
     try {
       PaintingBinding.instance.imageCache

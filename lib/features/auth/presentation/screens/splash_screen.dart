@@ -140,7 +140,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       // Hold the splash (the only one: it never replays) until the delivery location is known, bounded so a slow
       // GPS or network cannot keep the customer here for long. Usually already done by now.
       try {
-        await ref.read(appLocationSettledProvider.future).timeout(const Duration(seconds: 8));
+        // Was 8 s: a slow GPS fix could keep the customer on the splash for a long time after the animation ended.
+        // 3 s is enough when the location is quick; otherwise Home opens and fills the place in as soon as it is known.
+        await ref.read(appLocationSettledProvider.future).timeout(const Duration(seconds: 3));
       } catch (_) {}
       if (!mounted) return;
       // Warm the Home hero video(s) while the splash is still up: Groceries

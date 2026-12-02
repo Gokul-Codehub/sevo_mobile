@@ -71,7 +71,9 @@ class RetryInterceptor extends Interceptor {
         return true;
       case DioExceptionType.badResponse:
         final status = err.response?.statusCode;
-        if (status == 502 || status == 504) return true;
+        // 429 = the server's rate limit said "too many requests right now" (the app fires bursts, e.g. many cards at
+        // once). The back-off below spaces the retry out, so the screen fills in instead of staying empty.
+        if (status == 429 || status == 502 || status == 504) return true;
         if (status == 503) return !_isMaintenance(err.response?.data);
         return false;
       default:
