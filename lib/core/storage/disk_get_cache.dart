@@ -50,7 +50,44 @@ class DiskGetCache {
     }
   }
 
+  static bool _pruned = false;
+
+  /// Keeps the folder small: deletes copies older than [maxAge] and, when more than [maxFiles] remain, the oldest ones.
+  /// Runs once per app start (from the first write). Never throws.
+  static Future<void> prune({int maxFiles = 400, Duration maxAge = const Duration(days: 7)}) async {
+    try {
+      final d = await _root();
+      final files = <({File file, DateTime modified})>[];
+      await for (final e in d.list()) {
+        if (e is File) files.add((file: e, modified: (await e.stat()).modified));
+      }
+      final cutoff = DateTime.now().subtract(maxAge);
+      final keep = <({File file, DateTime modified})>[];
+      for (final f in files) {
+        if (f.modified.isBefore(cutoff)) {
+          try {
+            await f.file.delete();
+          } catch (_) {}
+        } else {
+          keep.add(f);
+        }
+      }
+      if (keep.length > maxFiles) {
+        keep.sort((a, b) => a.modified.compareTo(b.modified));
+        for (final f in keep.take(keep.length - maxFiles)) {
+          try {
+            await f.file.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
   static Future<void> write(String key, dynamic body) async {
+    if (!_pruned) {
+      _pruned = true;
+      unawaited(prune());
+    }
     try {
       final f = await _file(key);
       await f.writeAsString(jsonEncode({'k': key, 't': DateTime.now().millisecondsSinceEpoch, 'b': body}), flush: true);

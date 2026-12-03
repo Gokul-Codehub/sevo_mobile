@@ -4,6 +4,7 @@ import 'package:calservices_customer/core/network/network_state.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_providers.dart';
 import 'package:calservices_customer/features/home/data/homepage_repository.dart';
+import 'package:calservices_customer/features/home/presentation/widgets/home_layout_skeleton.dart';
 import 'package:calservices_customer/features/home/presentation/widgets/home_load_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,8 @@ class _Harness {
   int categoryCalls = 0;
 
   List<Override> get overrides => [
+        // No saved page on the test phone: the skeleton uses its generic shape.
+        homeLayoutHintProvider.overrideWith((ref, key) async => null),
         homepageConfigProvider.overrideWith((ref) async {
           configCalls++;
           if (configFails) throw Exception('offline');
@@ -35,10 +38,10 @@ class _Harness {
         }),
       ];
 
-  Future<void> pump(WidgetTester tester, {Duration slowAfter = const Duration(seconds: 20), ProviderContainer? container}) async {
+  Future<void> pump(WidgetTester tester, {Duration slowAfter = const Duration(seconds: 20), Duration skeletonFor = Duration.zero, ProviderContainer? container}) async {
     final app = MaterialApp(
         home: Scaffold(
-          body: HomeLoadGate(slowAfter: slowAfter, child: const Center(child: Text('HOME PAGE'))),
+          body: HomeLoadGate(slowAfter: slowAfter, skeletonFor: skeletonFor, child: const Center(child: Text('HOME PAGE'))),
         ),
     );
     await tester.pumpWidget(container == null ? ProviderScope(overrides: overrides, child: app) : UncontrolledProviderScope(container: container, child: app));
@@ -61,6 +64,18 @@ void main() {
     final overlay = tester.getRect(find.byType(Material).last);
     expect(overlay.size, tester.view.physicalSize / tester.view.devicePixelRatio); // the whole screen
     // clear the pending timer
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('nothing loaded: first a skeleton shaped like Home, then the splash only after the wait', (tester) async {
+    final h = _Harness(configFails: true, categoriesFail: true);
+    await h.pump(tester, skeletonFor: const Duration(seconds: 6));
+    await tester.pump();
+    expect(find.byType(HomeScreenSkeleton), findsOneWidget);
+    expect(find.text(_tagline), findsNothing);
+    await tester.pump(const Duration(seconds: 7));
+    expect(find.byType(HomeScreenSkeleton), findsNothing);
+    expect(find.text(_tagline), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

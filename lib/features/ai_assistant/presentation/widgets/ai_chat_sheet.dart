@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../shared/theme/app_colors.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
+import '../../../../core/navigation/web_link_mapper.dart';
 import '../../../../routing/app_router.dart';
 import '../../../auth/domain/auth_notifier.dart';
 import '../../../catalog/domain/catalog_providers.dart';
@@ -120,11 +121,16 @@ class _AiChatSheetState extends ConsumerState<_AiChatSheet> {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: _allowedExtensions,
-        withData: true,
+        withData: false,
       );
       if (result == null || result.files.isEmpty) return;
       final file = result.files.first;
-      final bytes = file.bytes;
+      // Check the size BEFORE reading the file, so a huge file never gets loaded into memory (that closed the app).
+      if (file.size > _maxAttachmentBytes) {
+        setState(() => _attachmentError = 'That file is over 5 MB. Please choose a smaller one.');
+        return;
+      }
+      final Uint8List? bytes = file.bytes ?? await file.xFile.readAsBytes();
       if (bytes == null) {
         setState(() => _attachmentError = "Couldn't read that file. Please try another.");
         return;
@@ -937,86 +943,28 @@ List<InlineSpan> _boldSpans(String text, TextStyle baseStyle) {
 ///   /vegetables  /groceries             -> Groceries home
 ///   /bookings  /cart  /profile  /support -> the matching tab/screen
 void openAiAssistantLink(BuildContext context, WidgetRef ref, String rawUrl) {
-  var uri = Uri.tryParse(rawUrl.trim());
-  if (uri == null) return;
+  // The same map the notifications use, so every page the app has (products, combos, offers, grocery orders, support
+  // tickets ...) opens inside the app. Only pages the app has no screen for open on the website.
+  final known = ref.read(categoriesProvider).valueOrNull?.map((c) => c.slug).toSet();
+  final link = resolveWebLink(rawUrl, knownCategorySlugs: known);
+
+  final external = link.external;
+  if (external != null) {
+    try {
+      launchUrl(external, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    return;
+  }
+  final route = link.route;
+  if (route == null && !link.groceriesHome) return;
 
   final router = GoRouter.of(context);
   final navigator = Navigator.of(context);
-
-  if (uri.hasScheme) {
-    final isSevo = uri.host == 'sevo.co.in' || uri.host.endsWith('.sevo.co.in');
-    if (!isSevo) {
-      launchUrl(uri, mode: LaunchMode.externalApplication);
-      return;
-    }
-    uri = Uri(path: uri.path, query: uri.hasQuery ? uri.query : null);
-  }
-
-  var path = uri.path;
-  if (path.length > 1 && path.endsWith('/'))
-    path = path.substring(0, path.length - 1);
-  final q = uri.queryParameters;
-
-  String? route;
-  var goHome = false;
-  if ((path == '/booking/services' || path == '/services') &&
-      (q['category'] ?? '').isNotEmpty) {
-    // The web groups some services under combined names the app's catalog
-    // doesn't have; use the nearest real category, else the full list.
-    const aliases = {
-      'electrician_plumbing_carpentry': 'electrician',
-      'home_pest_control': 'cleaning',
-    };
-    var slug = q['category']!;
-    final known = ref.read(categoriesProvider).valueOrNull;
-    if (known != null && !known.any((c) => c.slug == slug)) {
-      final alias = aliases[slug];
-      slug = (alias != null && known.any((c) => c.slug == alias)) ? alias : '';
-    }
-    route = slug.isEmpty
-        ? '/categories'
-        : '/categories/${Uri.encodeComponent(slug)}';
-  } else if (path == '/booking' ||
-      path == '/services' ||
-      path == '/categories') {
-    route = '/categories';
-  } else if (path.startsWith('/trucks')) {
-    route = '/goods-transport/booking?category=truck';
-  } else if (path.startsWith('/two-wheelers') ||
-      path.startsWith('/two-wheeler')) {
-    route = '/goods-transport/booking?category=two_wheeler';
-  } else if (path.startsWith('/packers')) {
-    route = '/goods-transport/booking?category=packers_movers';
-  } else if (path == '/vegetables' ||
-      path == '/groceries' ||
-      path == '/grocery') {
-    goHome = true;
-  } else if (path == '/bookings' ||
-      path == '/my-bookings' ||
-      path == '/customer/bookings') {
-    route = '/bookings';
-  } else if (path == '/cart') {
-    route = '/cart';
-  } else if (path == '/profile') {
-    route = '/profile';
-  } else if (path == '/support') {
-    route = '/support';
-  }
-
-  if (route == null && !goHome) {
-    // No app screen for this one (policy pages etc.) — show it on the site.
-    launchUrl(
-      Uri.https('sevo.co.in', path, q.isEmpty ? null : q),
-      mode: LaunchMode.externalApplication,
-    );
-    return;
-  }
-
-  if (goHome) {
+  if (link.groceriesHome) {
     ref.read(homeFlowModeProvider.notifier).state = HomeFlowMode.groceries;
   }
-  navigator.pop(); // close the chat sheet
-  if (goHome) {
+  if (navigator.canPop()) navigator.pop(); // close the chat sheet
+  if (link.groceriesHome) {
     router.go('/');
   } else {
     router.push(route!);
@@ -1200,7 +1148,7 @@ class _PhotoThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      child: Image.memory(bytes, width: 160, height: 160, fit: BoxFit.cover),
+      child: Image.memory(bytes, width: 160, height: 160, fit: BoxFit.cover, cacheWidth: 400),
     );
   }
 }
@@ -1223,7 +1171,7 @@ class _AuthenticatedPhotoThumbnail extends ConsumerWidget {
         width: 160,
         height: 160,
         child: photoAsync.when(
-          data: (bytes) => Image.memory(bytes, fit: BoxFit.cover),
+          data: (bytes) => Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 400),
           loading: () => const Center(
             child: SizedBox(
               width: 20,
@@ -1366,9 +1314,11 @@ class _BotAvatar extends StatelessWidget {
       child: ClipOval(
         child: Transform.scale(
           scale: 1.3,
+          // One still frame: a running animation on every message bubble used a lot of memory in long chats.
           child: Lottie.asset(
             'assets/animations/ai_mitra_robot.json',
             fit: BoxFit.contain,
+            animate: false,
           ),
         ),
       ),

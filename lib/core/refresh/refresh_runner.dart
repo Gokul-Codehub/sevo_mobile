@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../shared/utils/app_toast.dart';
+import '../network/api_client.dart';
 
 /// One place for "pull to refresh" behaviour, so every screen behaves the same way:
 ///
@@ -26,6 +27,8 @@ class RefreshRunner {
     Duration limit = defaultLimit,
     bool quiet = true,
   }) async {
+    // A manual refresh must show NEW data, not the saved copy that makes screens open instantly.
+    ApiClient.bypassSaved();
     var failed = false;
     var timedOut = false;
     final running = [
@@ -78,7 +81,10 @@ class ResumeRefresh with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       final since = _pausedAt;
       _pausedAt = null;
-      if (since != null && _now().difference(since) >= after) onStale();
+      if (since != null && _now().difference(since) >= after) {
+        ApiClient.bypassSaved();
+        onStale();
+      }
     }
   }
 }

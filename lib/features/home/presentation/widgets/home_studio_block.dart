@@ -22,6 +22,7 @@ import '../../data/home_studio_repository.dart';
 import '../../data/homepage_repository.dart';
 import '../../domain/grocery_section_layout.dart';
 import 'grocery_section_layouts.dart';
+import 'home_layout_skeleton.dart';
 import 'offers_rail.dart';
 import 'studio_title.dart';
 import 'tabbed_showcase.dart';
@@ -97,7 +98,7 @@ List<Widget>? homeStudioContentSlivers(WidgetRef ref, String pageKey, {Widget? f
   // flashing the old layout and then jumping to the new one.
   if (page == null && async.isLoading) {
     return [
-      const SliverToBoxAdapter(child: _StudioPageSkeleton()),
+      SliverToBoxAdapter(child: HomeSectionsSkeleton(pageKey: pageKey)),
       if (footer != null) SliverToBoxAdapter(child: footer),
     ];
   }
@@ -1154,6 +1155,24 @@ class _CutoutPanel extends ConsumerWidget {
 
 // ───────────────────────── bestseller tiles ─────────────────────────
 
+/// Products in the category's leaf sub-categories, added up (the products a customer can actually reach by opening
+/// it). A category without sub-categories counts its own products. When the server sent no per-leaf counts, falls
+/// back to the category's own total.
+int _leafProductCount(MarketplaceCategory c) {
+  int walk(MarketplaceCategory n) {
+    if (n.children.isEmpty) return n.productCount > 0 ? n.productCount : (n.hasChildren ? 0 : n.totalProductCount);
+    var sum = 0;
+    for (final k in n.children) {
+      sum += walk(k);
+    }
+    return sum;
+  }
+
+  final leaves = walk(c);
+  if (leaves > 0) return leaves;
+  return c.totalProductCount > 0 ? c.totalProductCount : c.productCount;
+}
+
 MarketplaceCategory? _findCategory(List<MarketplaceCategory> nodes, String id) {
   for (final n in nodes) {
     if (n.id.toString() == id) return n;
@@ -1256,8 +1275,8 @@ class _BestsellerTileCard extends ConsumerWidget {
         if (p.galleryImages.isNotEmpty) p.galleryImages.first else if ((p.primaryImage ?? '').isNotEmpty) p.primaryImage!,
     ];
     final cat = _findCategory(tree, (tile['category_id'] ?? '').toString());
-    final total = cat == null ? 0 : (cat.totalProductCount > 0 ? cat.totalProductCount : cat.productCount);
-    final more = total - ids.length;
+    final total = cat == null ? 0 : _leafProductCount(cat);
+    // The badge shows the category's whole product count (not "how many are left after the four pictures").
 
     return GestureDetector(
       onTap: () => _open(context),
@@ -1310,28 +1329,35 @@ class _BestsellerTileCard extends ConsumerWidget {
                                 ),
                               ),
                   ),
-                  if (more > 0)
-                    Positioned(
-                      bottom: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.10),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
+                  // The product count sits on the meeting point of the four pictures, small, so no product is hidden.
+                  if (total > 0)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.12),
+                                    blurRadius: 3,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                total == 1 ? '1 item' : '$total items',
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.swatch6B7280,
+                                ),
+                              ),
                             ),
-                          ],
-                        ),
-                        child: Text(
-                          '+$more more',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.swatch6B7280,
                           ),
                         ),
                       ),
@@ -1796,61 +1822,6 @@ class _ServiceCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Placeholder shown while the Home Studio page is loading for the first time.
-class _StudioPageSkeleton extends StatelessWidget {
-  const _StudioPageSkeleton();
-
-  Widget _rail({double h = 150, double w = 150}) => SizedBox(
-        height: h,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          itemCount: 4,
-          separatorBuilder: (_, __) => const SizedBox(width: 10),
-          itemBuilder: (_, __) => ShimmerBox(width: w, height: h, borderRadius: 16),
-        ),
-      );
-
-  Widget _title() => const Padding(
-        padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: ShimmerBox(width: 150, height: 16, borderRadius: 6),
-        ),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _title(),
-        _rail(h: 170, w: 160),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 18, 16, 0),
-          child: AspectRatio(aspectRatio: 16 / 6, child: ShimmerBox(borderRadius: 16)),
-        ),
-        _title(),
-        SizedBox(
-          height: AppResponsive.scaledHeight(context, 84),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: 6,
-            separatorBuilder: (_, __) => const SizedBox(width: 14),
-            itemBuilder: (_, __) => const ShimmerBox(width: 64, height: 64, shape: BoxShape.circle),
-          ),
-        ),
-        _title(),
-        _rail(h: 180, w: 170),
-        const SizedBox(height: 16),
-      ],
     );
   }
 }

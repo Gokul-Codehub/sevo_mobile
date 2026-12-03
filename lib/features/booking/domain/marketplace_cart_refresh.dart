@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/api_error.dart';
 import '../../catalog/data/marketplace_catalog_repository.dart';
+import '../../catalog/data/basket_models.dart' show MarketplaceBasket;
 import '../../catalog/domain/catalog_models.dart';
 import 'booking_models.dart';
 import 'cart_notifier.dart';
+import 'combo_key.dart';
 import 'marketplace_cart.dart';
 
 /// Server error codes meaning "what is in your cart no longer matches the shelf" (sold out, price changed, delisted).
@@ -45,7 +47,7 @@ Future<int> removeEndedCombos(WidgetRef ref) async {
   return removed;
 }
 
-bool isCartStaleError(Object? error) = error is ValidationError && kCartStaleCodes.contains((error.code ?? '').toUpperCase());
+bool isCartStaleError(Object? error) => error is ValidationError && kCartStaleCodes.contains((error.code ?? '').toUpperCase());
 
 /// What a refreshed cart line becomes: the fresh product, or null to drop it (no longer sold / out of stock).
 /// Pure, so the rule is testable: quantity never exceeds what is in stock now.

@@ -25,6 +25,7 @@ import '../../../../routing/app_router.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/app_toast.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
+import '../../../../shared/widgets/bill_details_section.dart';
 import '../../../addresses/domain/address_models.dart';
 import '../../../addresses/domain/address_notifier.dart';
 import '../../../addresses/presentation/widgets/location_sheet.dart' show showLocationSheet;
@@ -697,6 +698,112 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
         );
       }
     }
+  }
+
+  /// The "Bill details" card: MRP, product discount, item total, handling, delivery, then the bill total.
+  /// Rows with nothing to show (no savings, no handling fee) are left out, like the reference layout.
+  Widget _billDetailsCard({
+    required CartSummary cartSummary,
+    required List<CartItem> cartItems,
+    required bool mkt,
+    required String mktDeliveryLabel,
+    required String? mktDeliveryNote,
+    required bool mktDeliveryNoteIsOffer,
+  }) {
+    final hasSavings = cartSummary.totalSavings > Decimal.zero;
+    final rows = <BillRow>[
+      if (hasSavings) BillRow('MRP', '₹${cartSummary.originalTotal}'),
+      if (hasSavings) BillRow('Product discount', '-₹${cartSummary.totalSavings}', kind: BillRowKind.discount),
+      BillRow('Item total', '₹${cartSummary.subtotal}'),
+      if (cartSummary.handlingFee > Decimal.zero) BillRow('Handling charge', '+₹${cartSummary.handlingFee}'),
+      if (cartSummary.smallCartFee > Decimal.zero) BillRow('Small cart fee', '+₹${cartSummary.smallCartFee}'),
+      if (mkt && _isTakeaway)
+        const BillRow('Delivery charges', 'Not applicable')
+      else if (mkt)
+        BillRow(
+          'Delivery charges',
+          mktDeliveryLabel,
+          kind: mktDeliveryLabel == 'FREE' ? BillRowKind.free : BillRowKind.normal,
+          note: mktDeliveryNote,
+          noteIsOffer: mktDeliveryNoteIsOffer,
+        )
+      else
+        BillRow(
+          'Delivery charges',
+          cartSummary.deliveryFee == Decimal.zero ? 'FREE' : '+₹${cartSummary.deliveryFee}',
+          kind: cartSummary.deliveryFee == Decimal.zero ? BillRowKind.free : BillRowKind.normal,
+        ),
+      if (mkt && _mktDiscount > Decimal.zero)
+        BillRow('Coupon discount ($_mktCouponCode)', '-₹$_mktDiscount', kind: BillRowKind.discount),
+      if (!mkt && _couponDiscountAmount > 0)
+        BillRow('Coupon discount ($_appliedCouponCode)', '-₹$_couponDiscountAmount', kind: BillRowKind.discount),
+    ];
+
+    final Widget couponRow = mkt
+        ? InkWell(
+            onTap: () => _openGroceryCouponSheet(cartItems),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.local_offer_outlined,
+                      size: 15, color: _mktCouponCode != null ? AppColors.groceryGreen : AppColors.textSecondary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _mktCouponCode != null ? 'Coupon: $_mktCouponCode' : 'Apply Coupon / Promo Code',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _mktCouponCode != null ? AppColors.groceryGreen : AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (_mktCouponCode != null)
+                    GestureDetector(
+                      onTap: () => setState(_clearGroceryCoupon),
+                      child: const Text('Remove',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.error)),
+                    )
+                  else
+                    const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textSecondary),
+                ],
+              ),
+            ),
+          )
+        : InkWell(
+            onTap: _openCouponSheet,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.discount_outlined,
+                      size: 15, color: _appliedCouponCode != null ? AppColors.groceryGreen : AppColors.textSecondary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _appliedCouponCode != null ? 'Coupon: $_appliedCouponCode' : 'Apply Coupon / Promo Code',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _appliedCouponCode != null ? AppColors.groceryGreen : AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textHint),
+                ],
+              ),
+            ),
+          );
+
+    return BillDetailsSection(
+      rows: rows,
+      extra: couponRow,
+      totalLabel: 'Bill total',
+      totalValue: '₹${_effectiveGrandTotal(cartSummary)}',
+    );
   }
 
   /// `cartSummary.total` minus whatever coupon discount is currently
@@ -1944,416 +2051,14 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
             ),
             const SizedBox(height: 14),
 
-            // ── Bill Details Card (Matching Web Reference) ───────────────────
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.green900.withValues(alpha: 0.06),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Bill Details',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Items total
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.description_outlined,
-                              size: 15, color: AppColors.textSecondary),
-                          const SizedBox(width: 6),
-                          const Text(
-                            'Items total',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (cartSummary.totalSavings > Decimal.zero) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.swatchEEF1F7,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: const Color(0xFFDDE3ED),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Text(
-                                'Saved ₹${cartSummary.totalSavings}',
-                                style: const TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.green900,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          if (cartSummary.totalSavings > Decimal.zero) ...[
-                            Text(
-                              '₹${cartSummary.originalTotal}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                                decoration: TextDecoration.lineThrough,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Text(
-                            '₹${cartSummary.subtotal}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  if (mkt && _isTakeaway)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Delivery fee', style: TextStyle(fontSize: 12, color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                          Text('Not applicable', style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w700)),
-                        ],
-                      ),
-                    ),
-                  if (mkt && !_isTakeaway)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Delivery fee',
-                                  style: TextStyle(fontSize: 12, color: AppColors.textPrimary, fontWeight: FontWeight.w600),
-                                ),
-                                // One short line of context, never the raw pricing tier text.
-                                if (mktDeliveryNote != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      mktDeliveryNote,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        height: 1.3,
-                                        fontWeight: mktDeliveryNoteIsOffer ? FontWeight.w700 : FontWeight.w500,
-                                        color: mktDeliveryNoteIsOffer ? AppColors.groceryGreen : AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            mktDeliveryLabel,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: mktDeliveryLabel == 'FREE' ? AppColors.groceryGreen : AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (mkt) ...[
-                    InkWell(
-                      onTap: () => _openGroceryCouponSheet(cartItems),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          children: [
-                            Icon(Icons.local_offer_outlined,
-                                size: 15, color: _mktCouponCode != null ? AppColors.groceryGreen : AppColors.textSecondary),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                _mktCouponCode != null ? 'Coupon: $_mktCouponCode' : 'Apply Coupon / Promo Code',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: _mktCouponCode != null ? AppColors.groceryGreen : AppColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                            if (_mktCouponCode != null)
-                              GestureDetector(
-                                onTap: () => setState(_clearGroceryCoupon),
-                                child: const Text('Remove',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.error)),
-                              )
-                            else
-                              const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textSecondary),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (_mktDiscount > Decimal.zero) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Coupon Discount ($_mktCouponCode)',
-                              style: const TextStyle(fontSize: 12, color: AppColors.groceryGreen, fontWeight: FontWeight.w600)),
-                          Text('-₹$_mktDiscount',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.groceryGreen)),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                  ],
-                  if (!mkt) ...[
-                  // Delivery charge
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.local_shipping_outlined,
-                              size: 15, color: AppColors.textSecondary),
-                          SizedBox(width: 6),
-                          Text(
-                            'Delivery charge',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          SizedBox(width: 4),
-                          Icon(Icons.info_outline,
-                              size: 13, color: AppColors.textSecondary),
-                        ],
-                      ),
-                      Text(
-                        cartSummary.deliveryFee == Decimal.zero
-                            ? 'FREE'
-                            : '₹${cartSummary.deliveryFee}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: cartSummary.deliveryFee == Decimal.zero
-                              ? AppColors.groceryGreen
-                              : AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Handling & packaging
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.inventory_2_outlined,
-                              size: 15, color: AppColors.textSecondary),
-                          SizedBox(width: 6),
-                          Text(
-                            'Handling & packaging',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          SizedBox(width: 4),
-                          Icon(Icons.info_outline,
-                              size: 13, color: AppColors.textSecondary),
-                        ],
-                      ),
-                      Text(
-                        '₹${cartSummary.handlingFee}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // Small cart fee (if applicable)
-                  if (cartSummary.smallCartFee > Decimal.zero) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.shopping_bag_outlined,
-                                size: 15, color: AppColors.textSecondary),
-                            SizedBox(width: 6),
-                            Text(
-                              'Small cart fee',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            SizedBox(width: 4),
-                            Icon(Icons.info_outline,
-                                size: 13, color: AppColors.textSecondary),
-                          ],
-                        ),
-                        Text(
-                          '₹${cartSummary.smallCartFee}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-
-                  const SizedBox(height: 10),
-
-                  // ── Apply Coupon / Promo Code ──
-                  // Added 2026-10-07 — see the doc comment on
-                  // `_appliedCouponCode` above for why this didn't exist
-                  // here at all until now.
-                  InkWell(
-                    onTap: _openCouponSheet,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.discount_outlined,
-                              size: 15,
-                              color: _appliedCouponCode != null
-                                  ? AppColors.groceryGreen
-                                  : AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              _appliedCouponCode != null
-                                  ? 'Coupon: $_appliedCouponCode'
-                                  : 'Apply Coupon / Promo Code',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: _appliedCouponCode != null
-                                    ? AppColors.groceryGreen
-                                    : AppColors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18,
-                          color: AppColors.textHint,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  if (_couponDiscountAmount > 0) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.local_offer_outlined,
-                                size: 15, color: AppColors.groceryGreen),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Coupon Discount ($_appliedCouponCode)',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.groceryGreen,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          '-₹$_couponDiscountAmount',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.groceryGreen,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  ],
-
-                  const Divider(height: 22, color: AppColors.border),
-
-                  // Grand Total
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Grand Total',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        '₹${_effectiveGrandTotal(cartSummary)}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.priceColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            // ── Bill details (shared layout, same as the order page) ─────────
+            _billDetailsCard(
+              cartSummary: cartSummary,
+              cartItems: cartItems,
+              mkt: mkt,
+              mktDeliveryLabel: mktDeliveryLabel,
+              mktDeliveryNote: mktDeliveryNote,
+              mktDeliveryNoteIsOffer: mktDeliveryNoteIsOffer,
             ),
             const SizedBox(height: 14),
 

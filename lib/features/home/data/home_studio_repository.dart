@@ -261,6 +261,10 @@ class HomeStudioRepository {
     }
   }
 
+  /// The page saved on this phone by the last successful load, or null. Used to shape the loading skeleton like the
+  /// real page; never throws and never touches the network.
+  Future<StudioPage?> peekSaved(String pageKey, String city) => _readCache(pageKey, city);
+
   /// Network fetch; saves/clears the cache. Null on any failure.
   Future<StudioPage?> _fetch(String pageKey, String city) async {
     // One quick retry: the very first request after install often fails while the connection warms up.

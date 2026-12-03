@@ -17,6 +17,7 @@ import '../../../shared/theme/grocery_theme.dart';
 import '../../../shared/utils/app_toast.dart';
 import '../../../shared/utils/date_utils.dart';
 import '../../../shared/widgets/state_widgets.dart';
+import '../../../shared/widgets/bill_details_section.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../data/grocery_orders_repository.dart';
 import '../../tracking/data/tracking_service.dart';
@@ -1027,7 +1028,8 @@ class _ItemsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = order;
-    return _Card(
+    return Column(children: [
+      _Card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _SectionTitle('Items in this order (${o.items.length})'),
         for (final i in o.items)
@@ -1054,32 +1056,39 @@ class _ItemsCard extends StatelessWidget {
               Text(_rupees(i.amount), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
             ]),
           ),
-        if (o.subtotal != null || o.deliveryFee != null || o.isTakeaway) ...[
-          const Divider(height: 22),
-          if (o.subtotal != null) _AmountRow('Items subtotal', _rupees(o.subtotal!)),
-          if (o.deliveryFee != null || o.isTakeaway) _AmountRow('Delivery fee', o.isTakeaway ? 'Not applicable' : (o.deliveryFee == 0 ? 'Free' : _rupees(o.deliveryFee!))),
-        ],
-        const Divider(height: 22),
-        _AmountRow(o.isCod && o.paymentStatus.toUpperCase() != 'PAID' ? (o.isTakeaway ? 'Amount to pay on pickup' : 'Amount to pay on delivery') : 'Order total', _rupees(o.total), bold: true),
       ]),
+      ),
+      Padding(padding: const EdgeInsets.only(bottom: 12), child: _bill(o)),
+    ]);
+  }
+
+  /// Bill details in the same layout as the cart. Only what the server sent is shown: items total, delivery,
+  /// and (when the numbers do not add up to the total) the server's own difference as a discount or extra charge.
+  Widget _bill(GroceryOrder o) {
+    final sub = o.subtotal;
+    final fee = o.deliveryFee;
+    final rows = <BillRow>[
+      if (sub != null) BillRow('Item total', _rupees(sub)),
+      if (o.isTakeaway)
+        const BillRow('Delivery charges', 'Not applicable')
+      else if (fee != null)
+        BillRow('Delivery charges', fee == 0 ? 'FREE' : '+${_rupees(fee)}', kind: fee == 0 ? BillRowKind.free : BillRowKind.normal),
+    ];
+    if (sub != null) {
+      final diff = sub + (o.isTakeaway ? 0 : (fee ?? 0)) - o.total;
+      if (diff > 0.009) {
+        rows.add(BillRow('Discount', '-${_rupees(diff)}', kind: BillRowKind.discount));
+      } else if (diff < -0.009) {
+        rows.add(BillRow('Other charges', '+${_rupees(-diff)}'));
+      }
+    }
+    final unpaidCod = o.isCod && o.paymentStatus.toUpperCase() != 'PAID';
+    return BillDetailsSection(
+      rows: rows,
+      totalLabel: unpaidCod ? (o.isTakeaway ? 'Amount to pay on pickup' : 'Amount to pay on delivery') : 'Bill total',
+      totalValue: _rupees(o.total),
     );
   }
-}
-
-class _AmountRow extends StatelessWidget {
-  const _AmountRow(this.label, this.value, {this.bold = false});
-  final String label;
-  final String value;
-  final bool bold;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          Expanded(child: Text(label, style: TextStyle(fontSize: bold ? 14.5 : 13, fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: bold ? AppColors.navy : AppColors.textSecondary))),
-          Text(value, style: TextStyle(fontSize: bold ? 16 : 13, fontWeight: bold ? FontWeight.w900 : FontWeight.w700, color: AppColors.navy)),
-        ]),
-      );
 }
 
 class _InfoCard extends StatelessWidget {

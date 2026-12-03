@@ -93,9 +93,34 @@ class ApiClient {
   // The home settings and the category list are the same for everyone and change rarely. A copy is kept on the phone's
   // disk; a cold start answers from it at once and refreshes in the background (see [cacheUpdates]), so closing the app
   // completely no longer means waiting for the whole network round trip again.
-  static const _savedPaths = ['/api/settings/homepage/', '/api/catalog/categories/', '/api/marketplace/categories/'];
-  static const _savedMaxAge = Duration(days: 7);
-  static const _savedFresh = Duration(seconds: 30);
+  //
+  // Every saved path has its own limits. [fresh]: younger than this the saved copy is used without asking the server.
+  // [maxStale]: older than this the saved copy is never shown first (the customer waits for the server instead).
+  // In between the saved copy is shown at once and refreshed in the background. Prices and stock change quickly, so
+  // product lists, product pages and combos may be shown at most 5-10 minutes old; the cart and checkout always ask the
+  // server for the real price and stock. Never saved: anything personal (cart, orders, payments, wallet), delivery
+  // slots, quotes and reviews.
+  static const _policies = <_SavedPolicy>[
+    _SavedPolicy('/api/settings/homepage/', Duration(seconds: 30), Duration(days: 7)),
+    _SavedPolicy('/api/catalog/categories/', Duration(seconds: 30), Duration(days: 7)),
+    _SavedPolicy('/api/marketplace/categories/', Duration(seconds: 30), Duration(days: 7)),
+    _SavedPolicy('/api/home/pages/', Duration(seconds: 45), Duration(hours: 12)),
+    _SavedPolicy('/api/marketplace/products/', Duration(seconds: 45), Duration(minutes: 5)),
+    _SavedPolicy('/api/marketplace/baskets/', Duration(seconds: 60), Duration(minutes: 10)),
+    _SavedPolicy('/api/catalog/services/', Duration(seconds: 60), Duration(minutes: 30)),
+    _SavedPolicy('/api/settings/catalog/public/packages/', Duration(minutes: 2), Duration(hours: 1)),
+  ];
+  static const _neverSaved = ['review', 'delivery-slots', 'quote', 'cart', 'order', 'payment', 'wallet', 'nocache'];
+  // When the network fails the saved copy is still better than an error page (for at most this long, or the path's own limit).
+  static const _offlineMaxAge = Duration(days: 1);
+  static int _bypassUntilMs = 0;
+
+  /// Pull-to-refresh and "back to the app after a while" call this: for the next few seconds every read skips the saved
+  /// copy and asks the server (the fresh answer is still saved for next time).
+  static void bypassSaved([Duration window = const Duration(seconds: 6)]) {
+    _bypassUntilMs = DateTime.now().millisecondsSinceEpoch + window.inMilliseconds;
+  }
+
   static final _cacheUpdates = StreamController<String>.broadcast();
 
   /// Emits the request path whenever a background refresh brought newer data than the saved copy.
@@ -103,7 +128,14 @@ class ApiClient {
 
   final _refreshing = <String>{};
 
-  static bool _isSaved(String path) => _savedPaths.any(path.startsWith);
+  static _SavedPolicy? _policyFor(String path) {
+    final lower = path.toLowerCase();
+    if (_neverSaved.any(lower.contains)) return null;
+    for (final p in _policies) {
+      if (path.startsWith(p.prefix)) return p;
+    }
+    return null;
+  }
 
   static String _savedKey(String path, Map<String, dynamic>? query) {
     final q = query == null || query.isEmpty
@@ -135,11 +167,13 @@ class ApiClient {
     Options? options,
   }) async {
     final full = _normalizePath(path);
-    if (options != null || !_isSaved(full)) {
+    final policy = options != null ? null : _policyFor(full);
+    if (policy == null || (queryParameters?.containsKey('nocache') ?? false)) {
       return _dio.get<T>(full, queryParameters: queryParameters, options: options);
     }
     final key = _savedKey(full, queryParameters);
     final saved = await DiskGetCache.read(key);
+    final skipSaved = DateTime.now().millisecondsSinceEpoch < _bypassUntilMs;
     Response<T>? fromSaved() {
       if (saved == null) return null;
       try {
@@ -153,12 +187,12 @@ class ApiClient {
       }
     }
 
-    if (saved != null) {
+    if (saved != null && !skipSaved) {
       final age = DateTime.now().millisecondsSinceEpoch - saved.savedAt;
-      if (age >= 0 && age < _savedMaxAge.inMilliseconds) {
+      if (age >= 0 && age < policy.maxStale.inMilliseconds) {
         final answer = fromSaved();
         if (answer != null) {
-          if (age > _savedFresh.inMilliseconds) {
+          if (age > policy.fresh.inMilliseconds) {
             unawaited(_refreshSaved(full, queryParameters, key, saved.body));
           }
           return answer;
@@ -171,7 +205,9 @@ class ApiClient {
       if (r.statusCode == 200 && (data is Map || data is List)) unawaited(DiskGetCache.write(key, data));
       return r;
     } catch (_) {
-      final stale = fromSaved();
+      final limit = policy.maxStale > _offlineMaxAge ? policy.maxStale : _offlineMaxAge;
+      final age = saved == null ? -1 : DateTime.now().millisecondsSinceEpoch - saved.savedAt;
+      final stale = age >= 0 && age < limit.inMilliseconds ? fromSaved() : null;
       if (stale != null) return stale;
       rethrow;
     }
@@ -220,6 +256,14 @@ class ApiClient {
     Options? options,
   }) =>
       _dio.delete<T>(_normalizePath(path), data: data, options: options);
+}
+
+/// How long a saved answer for one path prefix counts as fresh, and how old it may be and still be shown first.
+class _SavedPolicy {
+  const _SavedPolicy(this.prefix, this.fresh, this.maxStale);
+  final String prefix;
+  final Duration fresh;
+  final Duration maxStale;
 }
 
 // ── Provider ────────────────────────────────────────────────────────────────

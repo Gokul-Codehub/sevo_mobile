@@ -1,0 +1,13 @@
+diff --git a/lib/config/env.dart b/lib/config/env.dart
+index 223c5f8..06e7943 100644
+--- a/lib/config/env.dart
++++ b/lib/config/env.dart
+@@ -79,7 +79,7 @@ class Env {
+ 
+   // ── App metadata ──
+   static const String appName = 'SevoNiq';
+-  static const String appVersion = '1.1.7';
++  static const String appVersion = '1.1.8';
+ 
+   // ── Payment Gateway ──
+   static const String defaultRazorpayKeyId = 'rzp_live_caldimservices';

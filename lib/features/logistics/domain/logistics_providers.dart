@@ -638,76 +638,162 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
   /// Set once something was chosen / detected, so a slow restore can never overwrite it.
   bool _touched = false;
 
+  /// When the stored place was last set (milliseconds). Decides whether a quiet launch needs to re-read the GPS.
+  int _lastFixAt = 0;
+
+  /// A GPS read already under way, shared so two callers never start two reads.
+  Future<CustomerLocationState>? _fixInFlight;
+
   Future<void> _restore() async {
-    try {
-      final raw = await _storage.getBrowseLocationJson();
-      if (raw == null || _touched || !mounted) return;
-      final saved = CustomerLocationState.fromJson(jsonDecode(raw));
-      if (saved != null) state = saved;
-    } catch (_) {
-      // A damaged copy just means "nothing remembered".
+    // Secure storage can fail on the first read after a cold start on some phones, so it gets one more try.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final raw = await _storage.getBrowseLocationJson();
+        if (raw == null || _touched || !mounted) return;
+        final decoded = jsonDecode(raw);
+        final saved = CustomerLocationState.fromJson(decoded);
+        if (decoded is Map) _lastFixAt = (decoded['ts'] as num?)?.toInt() ?? 0;
+        if (saved != null) state = saved;
+        return;
+      } catch (_) {
+        if (attempt == 0) await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
     }
   }
 
   void _set(CustomerLocationState next) {
     _touched = true;
+    _lastFixAt = DateTime.now().millisecondsSinceEpoch;
     state = next;
     _persist(next);
   }
 
   Future<void> _persist(CustomerLocationState s) async {
-    try {
-      await _storage.setBrowseLocationJson(jsonEncode(s.toJson()));
-    } catch (_) {}
+    final json = jsonEncode({...s.toJson(), 'ts': _lastFixAt});
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await _storage.setBrowseLocationJson(json);
+        return;
+      } catch (_) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
   }
 
-  /// Reads the device position and names it (reverse geocoding is best effort; the coordinates are always real).
-  Future<CustomerLocationState> _readPosition() async {
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)),
-    );
-    var address = 'Current location';
-    var pincode = '';
+  /// The quickest usable position. Quiet launches take a recent last-known fix at once (no waiting for the GPS chip)
+  /// and otherwise a balanced fix (network/Wi-Fi/cell, a second or two); the explicit "Use current location" button
+  /// asks for a fresh high-accuracy fix. A timeout falls back to the last-known fix instead of failing.
+  Future<Position> _fastPosition({required bool fresh}) async {
+    if (!fresh) {
+      try {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null && DateTime.now().difference(last.timestamp).abs() < const Duration(minutes: 20)) return last;
+      } catch (_) {}
+    }
     try {
-      final placemarks = await placemarkFromCoordinates(position.latitude, position.longitude);
-      if (placemarks.isNotEmpty) {
-        final p = placemarks.first;
-        // Full street-level address: plot / door number, street, area, city, then "State - pincode".
-        final plusCode = RegExp(r'^[0-9A-Z]{4,}\+[0-9A-Z]*');
-        final seen = <String>{};
-        final parts = <String>[];
-        void add(String? v) {
-          final t = (v ?? '').trim();
-          if (t.isEmpty || plusCode.hasMatch(t) || !seen.add(t.toLowerCase())) return;
-          parts.add(t);
-        }
-        final street = [p.subThoroughfare, p.thoroughfare].where((s) => (s ?? '').trim().isNotEmpty).join(', ');
-        final nm = (p.name ?? '').trim();
-        if (nm.isNotEmpty && nm != (p.thoroughfare ?? '').trim() && nm != (p.postalCode ?? '').trim()) add(nm);
-        add(street);
-        add(p.subLocality);
-        add(p.locality);
-        pincode = (p.postalCode ?? '').trim();
-        final admin = (p.administrativeArea ?? '').trim();
-        if (admin.isNotEmpty) add(pincode.isNotEmpty ? '$admin - $pincode' : admin);
-        else if (pincode.isNotEmpty) add(pincode);
-        if (parts.isNotEmpty) address = parts.join(', ');
+      return await Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(
+          accuracy: fresh ? LocationAccuracy.high : LocationAccuracy.medium,
+          timeLimit: Duration(seconds: fresh ? 10 : 8),
+        ),
+      );
+    } catch (_) {
+      Position? last;
+      try {
+        last = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+      if (last != null) return last;
+      rethrow;
+    }
+  }
+
+  /// Names a point (reverse geocoding is best effort and bounded; the coordinates are always real).
+  Future<({String address, String pincode})?> _nameFor(double lat, double lng) async {
+    try {
+      final placemarks = await placemarkFromCoordinates(lat, lng).timeout(const Duration(seconds: 4));
+      if (placemarks.isEmpty) return null;
+      final p = placemarks.first;
+      // Full street-level address: plot / door number, street, area, city, then "State - pincode".
+      final plusCode = RegExp(r'^[0-9A-Z]{4,}\+[0-9A-Z]*');
+      final seen = <String>{};
+      final parts = <String>[];
+      void add(String? v) {
+        final t = (v ?? '').trim();
+        if (t.isEmpty || plusCode.hasMatch(t) || !seen.add(t.toLowerCase())) return;
+        parts.add(t);
       }
-    } catch (_) {}
-    return CustomerLocationState(
-      address: address,
-      pincode: pincode,
-      latitude: position.latitude,
-      longitude: position.longitude,
+      final street = [p.subThoroughfare, p.thoroughfare].where((s) => (s ?? '').trim().isNotEmpty).join(', ');
+      final nm = (p.name ?? '').trim();
+      if (nm.isNotEmpty && nm != (p.thoroughfare ?? '').trim() && nm != (p.postalCode ?? '').trim()) add(nm);
+      add(street);
+      add(p.subLocality);
+      add(p.locality);
+      final pincode = (p.postalCode ?? '').trim();
+      final admin = (p.administrativeArea ?? '').trim();
+      if (admin.isNotEmpty) {
+        add(pincode.isNotEmpty ? '$admin - $pincode' : admin);
+      } else if (pincode.isNotEmpty) {
+        add(pincode);
+      }
+      if (parts.isEmpty) return null;
+      return (address: parts.join(', '), pincode: pincode);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads the device position. The coordinates are usable the moment they arrive: with [waitForName] the street
+  /// name is awaited (up to 4 s), otherwise it is filled in a moment later and stored again.
+  Future<CustomerLocationState> _readPosition({required bool fresh, required bool waitForName}) {
+    final running = _fixInFlight;
+    if (running != null) return running;
+    final job = () async {
+      final position = await _fastPosition(fresh: fresh);
+      final lat = position.latitude;
+      final lng = position.longitude;
+      if (waitForName) {
+        final named = await _nameFor(lat, lng);
+        return CustomerLocationState(
+          address: named?.address ?? 'Current location',
+          pincode: named?.pincode ?? '',
+          latitude: lat,
+          longitude: lng,
+          source: LocationSource.gps,
+        );
+      }
+      _nameLater(lat, lng);
+      return CustomerLocationState(address: 'Current location', latitude: lat, longitude: lng, source: LocationSource.gps);
+    }();
+    _fixInFlight = job;
+    job.then((_) => _fixInFlight = null, onError: (_) => _fixInFlight = null);
+    return job;
+  }
+
+  /// Adds the street name to a GPS location that was stored without one, if the customer has not moved on since.
+  Future<void> _nameLater(double lat, double lng) async {
+    final named = await _nameFor(lat, lng);
+    if (named == null || !mounted) return;
+    final now = state;
+    if (now.source != LocationSource.gps || now.latitude != lat || now.longitude != lng) return;
+    state = CustomerLocationState(
+      address: named.address,
+      pincode: named.pincode,
+      latitude: lat,
+      longitude: lng,
       source: LocationSource.gps,
     );
+    _persist(state);
   }
 
   /// Quiet detection for ordinary launches: fills the location from GPS only when the customer has not chosen a
   /// place, the permission is already granted and the phone's location is on. Never shows a dialog or opens Settings.
+  /// A GPS place that is less than 15 minutes old is trusted as it is; an older one is refreshed in the background
+  /// (and only replaced when the phone has really moved, so the delivery point does not jitter).
   Future<void> autoDetectIfNeeded() async {
     await _ready;
     if (state.source == LocationSource.manual) return; // an explicit choice stays
+    final age = DateTime.now().millisecondsSinceEpoch - _lastFixAt;
+    if (state.hasLocation && age >= 0 && age < 15 * 60 * 1000) return;
     try {
       if (!await Geolocator.isLocationServiceEnabled()) return;
       final permission = await Geolocator.checkPermission();
@@ -716,9 +802,17 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
           permission == LocationPermission.unableToDetermine) {
         return;
       }
-      final fix = await _readPosition();
+      final fix = await _readPosition(fresh: false, waitForName: false);
       // The customer may have typed a place while the fix was being read.
-      if (mounted && state.source != LocationSource.manual) _set(fix);
+      if (!mounted || state.source == LocationSource.manual) return;
+      final here = state;
+      if (here.hasLocation &&
+          Geolocator.distanceBetween(here.latitude!, here.longitude!, fix.latitude!, fix.longitude!) < 100) {
+        _lastFixAt = DateTime.now().millisecondsSinceEpoch; // same spot: just remember that it was checked
+        _persist(here);
+        return;
+      }
+      _set(fix);
     } catch (_) {
       // Keep whatever is remembered; never substitute fake coordinates.
     }
@@ -765,7 +859,7 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
       }
       if (permission == LocationPermission.denied) return false;
 
-      _set(await _readPosition());
+      _set(await _readPosition(fresh: true, waitForName: true));
       return true;
     } catch (_) {
       return false;
