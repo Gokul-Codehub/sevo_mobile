@@ -9,6 +9,7 @@ import '../errors/api_error.dart';
 import '../network/api_client.dart';
 import '../network/response_normalizer.dart';
 import 'foundation_models.dart';
+import '../utils/app_logger.dart';
 
 /// Result of one config fetch. [notModified] means the cached copy is current.
 class FoundationFetch {
@@ -39,7 +40,9 @@ class FoundationRepository {
       String? deviceId;
       try {
         deviceId = await installId?.call();
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'foundation_repository:42 $e'); // best-effort; logged in debug builds only
+      }
       await api.post(
         '/app/errors/',
         data: {'device_id': deviceId ?? '', 'app': appKey, 'version': version, 'errors': errors},
@@ -56,7 +59,9 @@ class FoundationRepository {
       String? deviceId;
       try {
         deviceId = await installId?.call();
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'foundation_repository:59 $e'); // best-effort; logged in debug builds only
+      }
       final response = await api.get(
         '/app/config/',
         queryParameters: {
@@ -118,6 +123,8 @@ class FoundationCache {
   Future<void> write(Map<String, dynamic> raw) async {
     try {
       await _storage.write(key: _key, value: jsonEncode(raw));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'foundation_repository:121 $e'); // best-effort; logged in debug builds only
+    }
   }
 }

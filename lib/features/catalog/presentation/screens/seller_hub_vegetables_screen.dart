@@ -58,6 +58,26 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
   int? _selectedSubcategoryId;
   bool _appliedInitialSlug = false;
 
+  /// The AppBar title follows the category shown in the grid (the selected rail item), like the Grocery screen.
+  /// Falls back to "Fresh Vegetables & Fruits" while the tree is loading or empty.
+  String _screenTitle(List<MarketplaceCategory>? tree) {
+    const fallback = 'Fresh Vegetables & Fruits';
+    if (tree == null) return fallback;
+    final roots = tree.where((r) => r.hasAnyProducts).toList();
+    final vegRoot = roots.where((r) {
+      final n = r.name.toLowerCase(), s = r.slug.toLowerCase();
+      return n.contains('vegetable') || s.contains('vegetable') || n.contains('fruit') || s.contains('fruit');
+    }).firstOrNull;
+    if (vegRoot == null) return fallback;
+    final root = roots.where((r) => r.id == _selectedRootId).firstOrNull ?? vegRoot;
+    final subs = root.children.where((c) => c.hasAnyProducts).toList();
+    final current = subs.isEmpty
+        ? root
+        : (subs.where((c) => c.id == _selectedSubcategoryId).firstOrNull ?? subs.first);
+    final name = current.name.trim();
+    return name.isEmpty ? fallback : name;
+  }
+
   @override
   Widget build(BuildContext context) {
     final treeAsync = ref.watch(marketplaceCategoryTreeProvider);
@@ -76,7 +96,7 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
       child: Column(
         children: [
           AppBar(
-            title: const Text('Fresh Vegetables & Fruits'),
+            title: Text(_screenTitle(treeAsync.valueOrNull)),
             backgroundColor: Colors.white,
             foregroundColor: AppColors.textPrimary,
             elevation: 0.5,

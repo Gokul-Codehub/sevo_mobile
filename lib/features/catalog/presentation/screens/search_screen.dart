@@ -12,6 +12,7 @@ import '../../../home/domain/home_flow_mode.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../../domain/catalog_providers.dart';
 import '../../domain/search_keywords.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// Search box + KEYWORD suggestions, Amazon-style.
 ///
@@ -143,7 +144,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           });
         },
       );
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'search_screen:146 $e'); // best-effort; logged in debug builds only
+    }
     if (!mounted) return;
     if (!ok || !(await _speech.hasPermission)) {
       setState(() {
@@ -155,7 +158,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     String? localeId;
     try {
       localeId = (await _speech.systemLocale())?.localeId;
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'search_screen:158 $e'); // best-effort; logged in debug builds only
+    }
     if (!mounted) return;
     await _speech.listen(
       listenOptions: SpeechListenOptions(

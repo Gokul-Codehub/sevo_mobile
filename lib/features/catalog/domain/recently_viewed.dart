@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/storage/secure_storage.dart';
 import 'catalog_models.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// What the customer recently opened (services and grocery items), newest first, kept on the phone.
 ///
@@ -40,7 +41,9 @@ class RecentlyViewedNotifier extends StateNotifier<List<ServiceItem>> {
         if (e is Map) {
           try {
             items.add(ServiceItem.fromJson(Map<String, dynamic>.from(e)));
-          } catch (_) {}
+          } catch (e) {
+            AppLogger.d('[SWALLOWED]', 'recently_viewed:43 $e'); // best-effort; logged in debug builds only
+          }
         }
       }
       state = items;
@@ -63,7 +66,9 @@ class RecentlyViewedNotifier extends StateNotifier<List<ServiceItem>> {
     ];
     try {
       await _storage.setRecentlyViewedJson(jsonEncode([for (final e in state) _slim(e)]));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'recently_viewed:66 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   static Map<String, dynamic> _slim(ServiceItem e) => e.toJson()

@@ -5,6 +5,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/utils/image_url_helper.dart';
 import 'app_remote_image.dart';
 import 'common_widgets.dart';
+import '../../core/utils/app_logger.dart';
 
 /// Renders a single admin-uploaded banner/advertisement asset — either a
 /// still image (the existing behavior, via [AppRemoteImage]) or a short
@@ -61,7 +62,9 @@ class BannerMedia extends StatefulWidget {
     if (uri == null) return;
     try {
       await _BannerVideoCache.warm(uri);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'banner_media:64 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// Resolved image or video URL. Null/empty is handled by the caller

@@ -9,6 +9,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../../config/env.dart';
 import '../../../core/network/api_client.dart';
 import '../domain/tracking_models.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// Service managing WebSocket connection with heartbeat, backoff, and an
 /// always-on REST polling safety net.
@@ -186,7 +187,9 @@ class TrackingNotifier extends AutoDisposeFamilyNotifier<TrackingUpdate, Trackin
       if (_channel != null && !_isDisposed) {
         try {
           _channel!.sink.add(jsonEncode({'action': 'ping'}));
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'tracking_service:189 $e'); // best-effort; logged in debug builds only
+        }
       }
     });
   }

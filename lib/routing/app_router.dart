@@ -26,6 +26,9 @@ import '../features/catalog/data/basket_models.dart';
 import '../features/catalog/domain/catalog_models.dart';
 import '../features/catalog/presentation/screens/all_services_screen.dart';
 import '../features/catalog/presentation/screens/basket_detail_screen.dart';
+import '../features/catalog/presentation/screens/brand_products_screen.dart';
+import '../core/navigation/web_link_mapper.dart';
+import '../core/push/launch_gate.dart';
 import '../features/catalog/presentation/screens/combo_offers_screen.dart';
 import '../features/catalog/presentation/screens/category_detail_screen.dart';
 import '../features/catalog/presentation/screens/grocery_product_detail_screen.dart';
@@ -103,6 +106,8 @@ abstract final class AppRoutes {
   // Added 2026-10-08 — Seller Hub combo/bundle offers ("Baskets"); see
   // BasketListScreen/BasketDetailScreen's doc comments.
   static const String baskets = '/baskets';
+  // Every product of one brand: /brand/<brand name> (the name is URL-encoded).
+  static const String brand = '/brand/:name';
   static const String basketDetail = '/baskets/:id';
   static const String cart = '/cart';
   static const String addresses = '/addresses';
@@ -173,6 +178,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     // every cold start, then hands off to Home itself after a fixed delay —
     // see splash_screen.dart.
     initialLocation: AppRoutes.splash,
+    // Cold start from a website link (https://sevo.co.in/...): the app must still open with the splash (it loads
+    // Home's data and the delivery location). The link is parked and opened on top of Home once the splash is done -
+    // the same way a tapped notification is (LaunchGate).
+    redirect: (context, state) {
+      if (LaunchGate.splashDone) return null;
+      final path = state.uri.path;
+      if (path == AppRoutes.splash) return null;
+      if (path != AppRoutes.home) {
+        LaunchGate.hold(state.uri.toString(), (route) {
+          final ctx = rootNavigatorKey.currentContext;
+          if (ctx != null) GoRouter.of(ctx).push(route);
+        });
+      }
+      return AppRoutes.splash;
+    },
     debugLogDiagnostics: kDebugMode,
     routes: [
       // ── Onboarding / Welcome routes (no bottom nav — pre-shell) ───────────
@@ -433,6 +453,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: AppRoutes.brand,
+            name: 'brand-products',
+            builder: (context, state) => GuardedGroceryTheme(
+              child: BrandProductsScreen(brand: state.pathParameters['name'] ?? ''),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.baskets,
             name: 'baskets',
             builder: (context, state) => const GuardedGroceryTheme(child: ComboOffersScreen()),
@@ -681,7 +708,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ],
 
     // ── Error route ──────────────────────────────────────────────────────────
-    errorBuilder: (context, state) => _NotFoundScreen(error: state.error),
+    errorBuilder: (context, state) => _NotFoundScreen(error: state.error, uri: state.uri),
   );
 });
 
@@ -692,9 +719,31 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 // moment a customer hit a bad/stale deep link. Matches the same AppColors
 // tokens and rounded-pill button shape used everywhere else (see
 // NoInternetScreen for the sibling "something's wrong" state).
-class _NotFoundScreen extends StatelessWidget {
-  const _NotFoundScreen({this.error});
+class _NotFoundScreen extends StatefulWidget {
+  const _NotFoundScreen({this.error, this.uri});
   final Exception? error;
+  final Uri? uri;
+
+  @override
+  State<_NotFoundScreen> createState() => _NotFoundScreenState();
+}
+
+class _NotFoundScreenState extends State<_NotFoundScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // A website link (https://sevo.co.in/...) opened the app with a path the app does not have: map it to the
+    // matching app screen the same way notification / chatbot links are mapped, instead of "Page not found".
+    final uri = widget.uri;
+    if (uri == null) return;
+    final link = resolveWebLink(uri.toString());
+    final target = link.route ?? (link.groceriesHome ? AppRoutes.home : null);
+    if (target != null && target != uri.path) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.go(target);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

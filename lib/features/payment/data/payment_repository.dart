@@ -69,6 +69,24 @@ class PaymentRepository {
     }
   }
 
+  /// POST /api/payment/reconcile/ - asks the server to check the order with Razorpay directly (server-to-server)
+  /// when the app's own verify call did not get through. True only when the server confirms the payment as paid;
+  /// false for "not captured yet" or any error (the caller may try again).
+  Future<bool> reconcilePayment({required int bookingId, required String orderId}) async {
+    try {
+      final response = await api.post(
+        '/payment/reconcile/',
+        data: {'booking_id': bookingId, 'order_id': orderId},
+      );
+      final code = response.statusCode ?? 0;
+      final body = response.data;
+      if (code >= 200 && code < 300) return !(body is Map && body['success'] == false);
+      return false;
+    } on Exception {
+      return false;
+    }
+  }
+
   // ── Goods Transport / P&M payment options (web parity) ────────────────────
 
   /// GET /api/payment/config/ — what the server lets the booking pages offer.

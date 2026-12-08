@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import '../utils/app_logger.dart';
 
 /// A small on-disk copy of a few public GET answers (home settings, categories), kept in the app's private folder.
 ///
@@ -67,7 +68,9 @@ class DiskGetCache {
         if (f.modified.isBefore(cutoff)) {
           try {
             await f.file.delete();
-          } catch (_) {}
+          } catch (e) {
+            AppLogger.d('[SWALLOWED]', 'disk_get_cache:70 $e'); // best-effort; logged in debug builds only
+          }
         } else {
           keep.add(f);
         }
@@ -77,10 +80,14 @@ class DiskGetCache {
         for (final f in keep.take(keep.length - maxFiles)) {
           try {
             await f.file.delete();
-          } catch (_) {}
+          } catch (e) {
+            AppLogger.d('[SWALLOWED]', 'disk_get_cache:80 $e'); // best-effort; logged in debug builds only
+          }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'disk_get_cache:83 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   static Future<void> write(String key, dynamic body) async {
@@ -91,7 +98,9 @@ class DiskGetCache {
     try {
       final f = await _file(key);
       await f.writeAsString(jsonEncode({'k': key, 't': DateTime.now().millisecondsSinceEpoch, 'b': body}), flush: true);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'disk_get_cache:94 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// Removes every saved copy (used after an app update, so old-shaped data is never shown).
@@ -100,6 +109,8 @@ class DiskGetCache {
       final d = await _root();
       if (await d.exists()) await d.delete(recursive: true);
       _dir = null;
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'disk_get_cache:103 $e'); // best-effort; logged in debug builds only
+    }
   }
 }

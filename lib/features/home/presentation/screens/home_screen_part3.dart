@@ -696,7 +696,7 @@ class _PromoBannerCarouselState extends ConsumerState<_PromoBannerCarousel> {
   void _startAutoSlide() {
     _autoSlideTimer?.cancel();
     _autoSlideTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!_pageController.hasClients || _slideCount == 0) return;
+      if (!mounted || !_pageController.hasClients || _slideCount == 0 || !TickerMode.getNotifier(context).value) return;
       final next = (_currentPage + 1) % _slideCount;
       _pageController.animateToPage(
         next,

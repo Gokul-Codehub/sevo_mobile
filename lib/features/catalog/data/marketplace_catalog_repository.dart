@@ -179,6 +179,13 @@ List<String> _parseGallery(dynamic raw) {
 /// the product and choose the unit on its detail page, so keep a single
 /// representative per group (lowest-priced in-stock unit, at the position
 /// of the group's first appearance). Standalone products are untouched.
+/// Out-of-stock products go to the END of a listing (their relative order is kept), so a customer scrolling a
+/// category sees what they can actually buy first.
+List<MarketplaceProduct> _inStockFirst(List<MarketplaceProduct> products) => [
+      ...products.where((p) => p.inStock),
+      ...products.where((p) => !p.inStock),
+    ];
+
 List<MarketplaceProduct> _collapseVariantGroups(List<MarketplaceProduct> products) {
   final best = <int, MarketplaceProduct>{};
   for (final p in products) {
@@ -620,6 +627,7 @@ class MarketplaceCatalogRepository {
     int? categoryId,
     String? categorySlug,
     String? search,
+    String? brand,
     int page = 1,
     int pageSize = 60,
     // Fetch EVERY page (100 per request, at most 10) and group the variants once over the whole list. A department
@@ -643,6 +651,7 @@ class MarketplaceCatalogRepository {
           if (categoryId != null) 'category_id': categoryId,
           if (categorySlug != null && categorySlug.isNotEmpty) 'category_slug': categorySlug,
           if (search != null && search.isNotEmpty) 'search': search,
+          if (brand != null && brand.trim().isNotEmpty) 'brand': brand.trim(),
           'page': pg,
           'page_size': size,
         });
@@ -662,7 +671,7 @@ class MarketplaceCatalogRepository {
       if (!allPages) {
         final r = await fetch(page, pageSize);
         return Success(MarketplaceProductPage(
-          products: _collapseVariantGroups(r.products),
+          products: _inStockFirst(_collapseVariantGroups(r.products)),
           count: int.tryParse(r.meta['count']?.toString() ?? '') ?? r.products.length,
           page: int.tryParse(r.meta['page']?.toString() ?? '') ?? page,
           totalPages: int.tryParse(r.meta['total_pages']?.toString() ?? '') ?? 1,
@@ -683,7 +692,7 @@ class MarketplaceCatalogRepository {
       // The same product can never appear twice (pages are fetched at slightly different moments).
       final seen = <int>{};
       final unique = [for (final p in all) if (seen.add(p.id)) p];
-      final collapsed = _collapseVariantGroups(unique);
+      final collapsed = _inStockFirst(_collapseVariantGroups(unique));
       return Success(MarketplaceProductPage(products: collapsed, count: collapsed.length, page: 1, totalPages: 1));
     } on Exception catch (e) {
       return Failure(_toError(e));
@@ -1122,6 +1131,21 @@ final marketplaceProductsByCategoryProvider =
       return data;
     case Failure():
       return MarketplaceProductPage.empty;
+  }
+});
+
+/// Every product of one brand ("shop by brand"), keyed by the brand's name. The server matches the name loosely
+/// (case, spaces and apostrophes are ignored), so "Narasu's" and "Narasus" are the same brand.
+final marketplaceProductsByBrandProvider =
+    FutureProvider.autoDispose.family<MarketplaceProductPage, String>((ref, brand) async {
+  final repo = ref.watch(marketplaceCatalogRepositoryProvider);
+  final result = await repo.getProducts(brand: brand, allPages: true);
+  switch (result) {
+    case Success(:final data):
+      if (data.products.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
+      return data;
+    case Failure(:final error):
+      throw error;
   }
 });
 

@@ -18,6 +18,7 @@ import 'foundation_controller.dart';
 import 'in_app_messaging.dart';
 import 'foundation_models.dart' show FoundationConfig, MaintenanceInfo;
 import 'foundation_models.dart';
+import '../utils/app_logger.dart';
 
 /// Mounted above the routed app (main.dart). Loads the server config at start (cache first,
 /// never waiting on the network), refreshes on resume, and covers the app with
@@ -54,7 +55,9 @@ class _FoundationGateState extends ConsumerState<FoundationGate> with WidgetsBin
       _routerDelegate = delegate;
       delegate.addListener(_onRouteChanged);
       _onRouteChanged();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'foundation_gate:57 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   void _onRouteChanged() {
@@ -64,7 +67,9 @@ class _FoundationGateState extends ConsumerState<FoundationGate> with WidgetsBin
       // A screen opened with push() keeps its own location inside an "imperative" match.
       final dynamic list = last.runtimeType.toString().contains('Imperative') ? last.matches : config;
       InAppMessagingManager.instance.setLocation((list.uri as Uri).path);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'foundation_gate:67 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   @override
@@ -107,7 +112,9 @@ class _FoundationGateState extends ConsumerState<FoundationGate> with WidgetsBin
               receiveSeconds: next.intSetting('api_receive_timeout_s'),
               uploadSeconds: next.intSetting('api_upload_timeout_s'),
             );
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'foundation_gate:110 $e'); // best-effort; logged in debug builds only
+      }
     });
     ref.listen<bool>(
       foundationControllerProvider.select((s) => s.config.boolSetting('analytics_enabled')),

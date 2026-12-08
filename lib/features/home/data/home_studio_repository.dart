@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../addresses/domain/address_notifier.dart' show selectedAddressProvider;
+import '../../../core/utils/app_logger.dart';
 
 /// Where a Home Studio banner / link goes when tapped.
 class StudioDestination {
@@ -289,7 +290,9 @@ class HomeStudioRepository {
         budget--;
         try {
           CachedNetworkImageProvider(url).resolve(ImageConfiguration.empty);
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'home_studio_repository:292 $e'); // best-effort; logged in debug builds only
+        }
       }
     }
   }
@@ -319,13 +322,17 @@ class HomeStudioRepository {
   Future<void> _save(String pageKey, String city, Map<String, dynamic> raw) async {
     try {
       await _storage.write(key: _cacheKey(pageKey, city), value: jsonEncode(raw));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'home_studio_repository:322 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<void> _clear(String pageKey, String city) async {
     try {
       await _storage.delete(key: _cacheKey(pageKey, city));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'home_studio_repository:328 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<StudioPage?> _readCache(String pageKey, String city) async {

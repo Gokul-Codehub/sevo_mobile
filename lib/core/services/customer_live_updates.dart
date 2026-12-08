@@ -11,6 +11,7 @@ import '../../features/auth/domain/auth_notifier.dart';
 import '../../features/booking/domain/booking_providers.dart';
 import '../../features/orders/data/grocery_orders_repository.dart';
 import '../storage/secure_storage.dart';
+import '../utils/app_logger.dart';
 
 /// Live push for the signed-in customer's orders and bookings.
 ///
@@ -62,7 +63,9 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
       _heartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
         try {
           _channel?.sink.add(jsonEncode({'type': 'ping'}));
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'customer_live_updates:65 $e'); // best-effort; logged in debug builds only
+        }
       });
     } catch (e) {
       debugPrint('[CustomerLive] connect failed: $e');
@@ -121,7 +124,9 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
     _sub = null;
     try {
       _channel?.sink.close();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'customer_live_updates:124 $e'); // best-effort; logged in debug builds only
+    }
     _channel = null;
   }
 

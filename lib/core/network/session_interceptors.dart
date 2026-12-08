@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../storage/secure_storage.dart';
+import '../utils/app_logger.dart';
 
 /// Adds the anonymous per-install id to every request (`X-Device-Id`) so the server can tell
 /// devices apart and revoke one. Skipped on web; never blocks a request if the id is unavailable.
@@ -17,7 +18,9 @@ class DeviceIdInterceptor extends Interceptor {
         _cached ??= await _read();
         final id = _cached;
         if (id != null && id.isNotEmpty) options.headers['X-Device-Id'] = id;
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'session_interceptors:20 $e'); // best-effort; logged in debug builds only
+      }
     }
     handler.next(options);
   }
@@ -55,7 +58,9 @@ class SessionRevokedInterceptor extends Interceptor {
     err.requestOptions.extra['skipAuth'] = true;
     try {
       await storage.clearAll();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'session_interceptors:58 $e'); // best-effort; logged in debug builds only
+    }
     SessionNotice.message.value = SessionNotice.revoked;
     onRevoked?.call();
     handler.next(err);

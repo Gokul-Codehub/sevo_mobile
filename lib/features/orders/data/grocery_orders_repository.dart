@@ -1051,6 +1051,11 @@ class GroceryOrdersRepository {
     if (!done.askServer) {
       // The customer closed the payment screen: nothing was paid, say so straight away.
       if (done.cancelledByUser) {
+        // One quick look first: if the payment actually went through just before the screen closed, show the order.
+        try {
+          final placed = await recentOrdersSince(startedAt);
+          if (placed.isNotEmpty) return Success(placed);
+        } catch (_) {}
         return Failure(ValidationError(done.message ?? 'Payment was not completed. You have not been charged.'));
       }
       // Any other gateway error can still end with money captured (UPI left "pending", bank timeout). Wait briefly and
@@ -1170,7 +1175,8 @@ final marketplaceDeliveryQuoteProvider =
   // (before, every tap sent its own full quote).
   var superseded = false;
   ref.onDispose(() => superseded = true);
-  await Future<void>.delayed(const Duration(milliseconds: 350));
+  // 220 ms: long enough to merge quick + / - taps into one request, short enough that the bill catches up at once.
+  await Future<void>.delayed(const Duration(milliseconds: 220));
   if (superseded) return null;
   return ref.read(groceryOrdersRepositoryProvider).quote(
         items,

@@ -1,5 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:in_app_review/in_app_review.dart';
+import '../utils/app_logger.dart';
 
 /// Seam over the store's in-app review dialog (so the rules are testable).
 abstract class ReviewPlatform {
@@ -33,7 +34,9 @@ class RatingPromptStore {
   Future<void> setLastPrompt(DateTime t) async {
     try {
       await _storage.write(key: _kLastPrompt, value: t.toIso8601String());
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'rating_prompt:36 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<int> submissions() async {
@@ -47,7 +50,9 @@ class RatingPromptStore {
   Future<void> setSubmissions(int n) async {
     try {
       await _storage.write(key: _kRatings, value: '$n');
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'rating_prompt:50 $e'); // best-effort; logged in debug builds only
+    }
   }
 }
 

@@ -17,6 +17,7 @@ import '../../../coverage/data/coverage_repository.dart';
 import '../../../logistics/domain/logistics_providers.dart';
 import '../../domain/address_models.dart';
 import '../../domain/address_notifier.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// "Select delivery location": the one place to change where we deliver, opened from the location pill on Home.
 /// Same shape as Blinkit / Swiggy / Zomato / Amazon: search a place or pincode, use the current location, or pick a saved
@@ -152,10 +153,14 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
             if (admin.isNotEmpty) name.add(pin.isNotEmpty ? '$admin - $pin' : admin);
             if (name.isNotEmpty) label = name.join(', ');
           }
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'location_sheet:155 $e'); // best-effort; logged in debug builds only
+        }
         if (!found.any((f) => f.label == label)) found.add(_Place(label, pin, h.latitude, h.longitude));
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'location_sheet:158 $e'); // best-effort; logged in debug builds only
+    }
     if (!mounted) return;
     if (typing && _query.text.trim() != q) return; // the customer kept typing
     setState(() {

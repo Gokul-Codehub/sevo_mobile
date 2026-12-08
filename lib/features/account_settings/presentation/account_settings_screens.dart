@@ -12,6 +12,7 @@ import '../../../shared/utils/app_toast.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/state_widgets.dart';
 import '../data/account_settings_repository.dart';
+import '../../../core/utils/app_logger.dart';
 
 String _ago(DateTime? t) {
   if (t == null) return '';
@@ -169,7 +170,9 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
     try {
       final granted = await ph.Permission.notification.isGranted;
       if (mounted) setState(() => _osAllowed = granted);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'account_settings_screens:172 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// Shows the Android "Allow notifications" prompt; once the phone stops asking, opens the app's settings page.

@@ -473,7 +473,13 @@ class _AppShellState extends ConsumerState<AppShell> {
       );
     }
 
-    return GestureDetector(
+    // Screen readers: announce each tab as a button with its name, whether it is selected and the cart count.
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tab.isCartTab && cartCount > 0 ? '${tab.label}, $cartCount items' : tab.label,
+      excludeSemantics: true,
+      child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         HapticFeedback.selectionClick();
@@ -525,6 +531,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

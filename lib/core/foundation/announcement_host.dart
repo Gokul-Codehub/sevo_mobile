@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'foundation_controller.dart';
 import 'foundation_models.dart';
+import '../utils/app_logger.dart';
 
 /// Remembers dismissed announcement ids on this device.
 class AnnouncementStore {
@@ -26,7 +27,9 @@ class AnnouncementStore {
     try {
       final recent = ids.toList()..sort();
       await _storage.write(key: _key, value: recent.reversed.take(50).join(','));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'announcement_host:29 $e'); // best-effort; logged in debug builds only
+    }
   }
 }
 

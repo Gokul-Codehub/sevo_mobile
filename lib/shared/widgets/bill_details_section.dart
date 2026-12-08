@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import 'motion.dart' show AnimatedAmount;
 
 /// How one line of the bill is drawn.
 enum BillRowKind {
@@ -53,7 +54,15 @@ class BillDetailsSection extends StatelessWidget {
     this.title = 'Bill details',
     this.extra,
     this.framed = true,
+    this.totalAmount,
+    this.updating = false,
   });
+
+  /// When given, the total rolls smoothly to this amount (see [AnimatedAmount]) instead of [totalValue] jumping.
+  final double? totalAmount;
+
+  /// The server is re-pricing the bill right now (delivery / coupon): a small spinner sits next to the total.
+  final bool updating;
 
   final List<BillRow> rows;
   final String totalLabel;
@@ -99,10 +108,28 @@ class BillDetailsSection extends StatelessWidget {
                   style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
                 ),
               ),
-              Text(
-                totalValue,
-                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+              AnimatedOpacity(
+                opacity: updating ? 1 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.textSecondary),
+                  ),
+                ),
               ),
+              if (totalAmount != null)
+                AnimatedAmount(
+                  value: totalAmount!,
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                )
+              else
+                Text(
+                  totalValue,
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                ),
             ],
           ),
         ),

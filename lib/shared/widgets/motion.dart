@@ -685,3 +685,38 @@ CustomTransitionPage<T> softFadeSlidePage<T>({
     },
   );
 }
+
+/// A rupee amount that rolls smoothly from its previous value to the new one instead of jumping. Used for cart totals:
+/// a tap changes the total at once, and the server's re-priced figure (delivery, coupon) lands a moment later - rolling
+/// both changes reads as one smooth update rather than two jumps.
+class AnimatedAmount extends StatelessWidget {
+  const AnimatedAmount({
+    super.key,
+    required this.value,
+    this.style,
+    this.prefix = '\u20B9',
+    this.duration = const Duration(milliseconds: 380),
+  });
+
+  final double value;
+  final TextStyle? style;
+  final String prefix;
+  final Duration duration;
+
+  static String format(double shown, double target) {
+    final whole = (target - target.roundToDouble()).abs() < 0.005;
+    if (whole) return shown.round().toString();
+    return shown.toStringAsFixed(2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: value),
+      duration: reduce ? Duration.zero : duration,
+      curve: Curves.easeOutCubic,
+      builder: (context, shown, _) => Text('$prefix${format(shown, value)}', style: style),
+    );
+  }
+}

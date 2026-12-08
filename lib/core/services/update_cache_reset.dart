@@ -47,15 +47,21 @@ class UpdateCacheReset {
     // 1. Pictures: the on-disk image cache, and the pictures held in memory.
     try {
       await DefaultCacheManager().emptyCache();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'update_cache_reset:50 $e'); // best-effort; logged in debug builds only
+    }
     try {
       await AppRemoteImage.imageCache.emptyCache();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'update_cache_reset:53 $e'); // best-effort; logged in debug builds only
+    }
     try {
       PaintingBinding.instance.imageCache
         ..clear()
         ..clearLiveImages();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'update_cache_reset:58 $e'); // best-effort; logged in debug builds only
+    }
 
     // 2. Cached server data kept in secure storage (home layout and the like). Only the known cache prefixes.
     try {
@@ -65,12 +71,16 @@ class UpdateCacheReset {
           await _storage.delete(key: key);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'update_cache_reset:68 $e'); // best-effort; logged in debug builds only
+    }
 
     // 2b. The saved copies of public GET answers (home settings, categories).
     try {
       await DiskGetCache.clear();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'update_cache_reset:73 $e'); // best-effort; logged in debug builds only
+    }
 
     // 3. The app's temporary / cache folder (downloaded files, shared images, leftovers).
     try {
@@ -79,9 +89,13 @@ class UpdateCacheReset {
         await for (final entity in dir.list(followLinks: false)) {
           try {
             await entity.delete(recursive: true);
-          } catch (_) {}
+          } catch (e) {
+            AppLogger.d('[SWALLOWED]', 'update_cache_reset:82 $e'); // best-effort; logged in debug builds only
+          }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'update_cache_reset:85 $e'); // best-effort; logged in debug builds only
+    }
   }
 }

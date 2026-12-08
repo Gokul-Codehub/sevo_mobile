@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import '../utils/app_logger.dart';
 
 /// Non-identifying facts about the phone, shown to admins in the Devices page.
 class DeviceFacts {
@@ -34,7 +35,9 @@ class DeviceInfoFactsReader implements DeviceFactsReader {
         final i = await plugin.iosInfo;
         return DeviceFacts(model: i.utsname.machine, osVersion: 'iOS ${i.systemVersion}');
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'device_facts:37 $e'); // best-effort; logged in debug builds only
+    }
     return const DeviceFacts();
   }
 }

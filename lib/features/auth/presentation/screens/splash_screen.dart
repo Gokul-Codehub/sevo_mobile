@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/network/saved_data_refresh.dart';
+import '../../../../core/push/launch_gate.dart';
 import '../../../../core/storage/secure_storage.dart';
 import '../../../../core/utils/restart_widget.dart';
 import '../../../../routing/app_router.dart';
@@ -15,6 +16,7 @@ import '../../../coverage/domain/location_settle.dart';
 import '../../../home/data/home_studio_repository.dart';
 import '../../../home/data/homepage_repository.dart';
 import '../widgets/sevoniq_splash.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// Screen 1: Splash Screen.
 ///
@@ -32,11 +34,13 @@ class SplashScreen extends ConsumerStatefulWidget {
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen> {
-  /// The animation always plays at least this long (its intro is built for 3.2 s).
-  static const _minDisplay = Duration(milliseconds: 3200);
+  /// The whole intro animation plays in this time. It is timed in proportions of this duration, so a shorter value plays
+  /// the SAME complete animation faster - nothing is cut off. Was 3.2 s, which felt long on every launch.
+  static const _minDisplay = Duration(milliseconds: 2000);
 
-  /// Home's first data may hold the splash this much longer than the animation, never more.
-  static const _dataWait = Duration(milliseconds: 3800);
+  /// How long Home's first data and the delivery location may hold the splash, in total, counted from when the
+  /// work starts. Home shows its saved copy and its own loading states, so waiting longer only delays the customer.
+  static const _dataWait = Duration(milliseconds: 1600);
 
   bool _navigated = false;
 
@@ -47,7 +51,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     if (RestartWidget.skipSplashOnce) {
       RestartWidget.skipSplashOnce = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        // Mark the launch done BEFORE leaving: the router sends every page to the splash until it is.
+        LaunchGate.splashDone = true;
         if (mounted) context.go(AppRoutes.home);
+        LaunchGate.release();
       });
     }
   }
@@ -55,7 +62,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   /// Start-up work, run in parallel with the animation. Errors and time-outs are ignored: Home handles them itself.
   Future<void> _prepare() async {
     // Start just AFTER the first animation frames so reading storage and parsing JSON cannot make the opening stutter.
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
     if (!mounted) return;
     // Reloads Home's settings / categories when the background refresh finds newer data than the saved copy.
     ref.read(savedDataRefreshProvider);
@@ -70,19 +77,26 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     ref.read(appLocationSettledProvider);
 
     // Hold for the data the page Home opens on (Groceries) needs. Services keeps loading in the background.
+    // Home's data and the delivery location are awaited TOGETHER (they used to be one after the other: up to 3.8 s +
+    // 2 s), under one bounded wait.
     try {
       await Future.wait<Object?>([
         ref.read(homepageConfigProvider.future),
         ref.read(categoriesProvider.future),
         ref.read(homeStudioPageProvider('grocery_home').future),
+        ref.read(appLocationSettledProvider.future),
       ]).timeout(_dataWait);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'splash_screen:83 $e'); // best-effort; logged in debug builds only
+    }
     // ... and for the delivery location, bounded so a slow GPS cannot keep the customer here.
     try {
-      await ref.read(appLocationSettledProvider.future).timeout(const Duration(seconds: 2));
-    } catch (_) {}
+      await ref.read(appLocationSettledProvider.future).timeout(const Duration(milliseconds: 200));
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'splash_screen:87 $e'); // best-effort; logged in debug builds only
+    }
     if (!mounted) return;
-    // Warm the Home hero video(s): Groceries (the default mode) for at most 0.8 s, Services in the background.
+    // Warm the Home hero video(s): Groceries (the default mode) for at most 0.3 s, Services in the background.
     final cfg = ref.read(homepageConfigProvider).valueOrNull;
     final heroG = cfg?.heroVideoGroceries;
     final heroS = cfg?.heroVideoServices;
@@ -91,8 +105,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     }
     if (heroG != null && heroG.mediaType == 'video') {
       try {
-        await BannerMedia.warmUp(heroG.imageUrl).timeout(const Duration(milliseconds: 800));
-      } catch (_) {}
+        await BannerMedia.warmUp(heroG.imageUrl).timeout(const Duration(milliseconds: 300));
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'splash_screen:99 $e'); // best-effort; logged in debug builds only
+      }
     }
   }
 
@@ -103,16 +119,24 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     var seen = true;
     try {
       seen = await ref.read(secureStorageProvider).hasSeenOnboarding();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'splash_screen:110 $e'); // best-effort; logged in debug builds only
+    }
     if (!mounted || _navigated) return;
     _navigated = true;
     if (!seen) {
       try {
         await ref.read(secureStorageProvider).setOnboardingSeen();
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'splash_screen:116 $e'); // best-effort; logged in debug builds only
+      }
       if (!mounted) return;
     }
+    // Mark the launch done BEFORE leaving: the router sends every page to the splash until it is.
+    LaunchGate.splashDone = true;
     context.go(AppRoutes.home);
+    // A notification or website link that launched the app waits for the splash; open it now, on top of Home.
+    WidgetsBinding.instance.addPostFrameCallback((_) => LaunchGate.release());
   }
 
   @override

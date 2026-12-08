@@ -8,6 +8,7 @@ import '../../../core/utils/image_url_helper.dart';
 import '../../addresses/domain/address_models.dart';
 import '../../catalog/domain/catalog_models.dart';
 import 'booking_status.dart';
+import '../../../core/utils/app_logger.dart';
 
 export 'booking_status.dart';
 
@@ -487,6 +488,13 @@ class Booking extends Equatable {
     this.logisticsLaneName,
   });
 
+  /// Electrician / Plumbing bookings are confirmed by a part-payment taken ONLINE at booking (the server decides
+  /// the amount and forces online payment); the rest is paid after the service. The numbers come from
+  /// `fare_breakdown` - the app never works them out itself.
+  bool get needsConfirmationPayment => fareBreakdown?['confirmation_required'] == true;
+  double get confirmationCharge => needsConfirmationPayment ? _fbNum(fareBreakdown?['confirmation_charge']) : 0;
+  double get balanceAfterService => needsConfirmationPayment ? _fbNum(fareBreakdown?['balance_after_service']) : 0;
+
   /// Server `service_category` slug (e.g. `goods_transport_truck`, `plumbing`).
   final String? serviceCategory;
   final String? paymentMethod; // 'COD' | 'ONLINE'
@@ -797,7 +805,9 @@ class Booking extends Equatable {
         } else if (decoded is Map) {
           rawItems.add(decoded);
         }
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'booking_models:807 $e'); // best-effort; logged in debug builds only
+      }
     }
 
     if (servicesObj is List) {
@@ -944,7 +954,9 @@ class Booking extends Equatable {
       try {
         final d = jsonDecode(v);
         if (d is Map) return Map<String, dynamic>.from(d);
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'booking_models:954 $e'); // best-effort; logged in debug builds only
+      }
     }
     return null;
   }

@@ -16,7 +16,7 @@ import '../../../auth/domain/auth_notifier.dart';
 import '../../domain/booking_models.dart';
 import '../../domain/booking_providers.dart';
 import '../../domain/mason_rules.dart' show bookingAmountLabel;
-import '../../domain/booking_status.dart' show bookingStatusLabel;
+import '../../domain/booking_status.dart' show bookingStatusLabel, isBookingFinished;
 import '../../../orders/data/grocery_orders_repository.dart';
 import '../../../orders/presentation/grocery_orders_screens.dart' show OrderCard;
 import 'booking_detail_screen.dart' show bookingItemImageProvider;
@@ -54,10 +54,16 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     // every 12 s while this screen is open and the app is in the foreground.
     // A list that is still loading is never restarted: on a slow connection that made the load begin again
     // before it could finish, so the screen stayed on its loader (or on empty counts).
-    _poll = Timer.periodic(const Duration(seconds: 20), (_) {
+    // Server load: only re-read a list while something in it can still change (an open booking / order in flight).
+    // Finished, cancelled and closed ones never move again, so a customer with only past orders costs no polling.
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted || !_inForeground) return;
-      if (!ref.read(myBookingsProvider(null)).isLoading) ref.invalidate(myBookingsProvider(null));
-      if (!ref.read(groceryOrdersProvider).isLoading) ref.invalidate(groceryOrdersProvider);
+      final bookings = ref.read(myBookingsProvider(null));
+      final bookingsLive = bookings.valueOrNull?.any((b) => !isBookingFinished(b.status)) ?? true;
+      if (bookingsLive && !bookings.isLoading) ref.invalidate(myBookingsProvider(null));
+      final orders = ref.read(groceryOrdersProvider);
+      final ordersLive = orders.valueOrNull?.any((o) => o.isActive) ?? true;
+      if (ordersLive && !orders.isLoading) ref.invalidate(groceryOrdersProvider);
     });
   }
 

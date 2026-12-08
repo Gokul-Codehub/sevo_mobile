@@ -12,6 +12,7 @@ import '../../../coverage/data/coverage_repository.dart';
 import '../../domain/place_search.dart';
 import '../widgets/place_suggestions_panel.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// "Enter location manually" for people who are not logged in.
 ///
@@ -72,7 +73,9 @@ class _GuestLocationPickerScreenState extends ConsumerState<GuestLocationPickerS
     var detected = false;
     try {
       detected = await useCurrentLocationWithHelp(context, ref);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'guest_location_picker_screen:75 $e'); // best-effort; logged in debug builds only
+    }
     if (!mounted) return;
     setState(() => _busy = false);
     if (detected) {
@@ -138,7 +141,9 @@ class _GuestLocationPickerScreenState extends ConsumerState<GuestLocationPickerS
           lat = hits.first.latitude;
           lng = hits.first.longitude;
         }
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'guest_location_picker_screen:141 $e'); // best-effort; logged in debug builds only
+      }
     }
     if (!mounted) return;
     setState(() => _busy = false);

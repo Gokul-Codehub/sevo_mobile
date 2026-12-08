@@ -3,6 +3,7 @@ import 'dart:async';
 // import 'package:firebase_in_app_messaging/firebase_in_app_messaging.dart'; // disabled, see pubspec.yaml
 
 import 'firebase_bootstrap.dart';
+import '../utils/app_logger.dart';
 
 /// Seam over Firebase In-App Messaging (the pop-ups, banners and cards created in
 /// Firebase Console > Engage > In-App Messaging), so tests need no Firebase.
@@ -62,7 +63,9 @@ class InAppMessagingManager {
       if (!await _ensure()) return;
       _ready = true;
       await _apply();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'in_app_messaging:65 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   void setRemoteEnabled(bool enabled) {
@@ -83,6 +86,8 @@ class InAppMessagingManager {
     if (!_ready) return;
     try {
       await _sink.setSuppressed(suppressed);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'in_app_messaging:86 $e'); // best-effort; logged in debug builds only
+    }
   }
 }

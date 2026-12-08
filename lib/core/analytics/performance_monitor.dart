@@ -3,6 +3,7 @@ import 'package:firebase_performance/firebase_performance.dart';
 import 'package:flutter/foundation.dart';
 
 import '../foundation/firebase_bootstrap.dart';
+import '../utils/app_logger.dart';
 
 /// One in-flight HTTP measurement.
 abstract class HttpTrace {
@@ -69,7 +70,9 @@ class PerformanceMonitor {
       if (!await _ensureFirebase()) return;
       _ready = true;
       await _sink.setEnabled(true);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'performance_monitor:72 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   static String template(String path) {
@@ -109,7 +112,9 @@ class PerformanceInterceptor extends Interceptor {
     if (trace is HttpTrace) {
       try {
         await trace.stop(statusCode: status);
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'performance_monitor:112 $e'); // best-effort; logged in debug builds only
+      }
     }
   }
 

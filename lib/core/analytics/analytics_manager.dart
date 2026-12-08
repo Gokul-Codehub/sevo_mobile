@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../foundation/firebase_bootstrap.dart';
+import '../utils/app_logger.dart';
 
 /// The single catalogue of events. No screen calls Firebase directly; new events are added here.
 abstract final class AnalyticsEvents {
@@ -99,7 +100,9 @@ class AnalyticsManager {
       if (!await _ensureFirebase()) return;
       _ready = true;
       await _sink.setEnabled(_collect && _remoteEnabled);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'analytics_manager:102 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// The `analytics_enabled` remote setting.
@@ -108,7 +111,9 @@ class AnalyticsManager {
     if (!_ready) return;
     try {
       await _sink.setEnabled(_collect && enabled);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'analytics_manager:111 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   void track(String event, [Map<String, Object?>? params]) {

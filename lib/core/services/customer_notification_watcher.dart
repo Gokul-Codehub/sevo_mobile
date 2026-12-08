@@ -10,6 +10,7 @@ import '../../features/notifications/domain/notification_providers.dart';
 import '../../routing/app_router.dart' show rootNavigatorKey;
 import '../../shared/utils/app_toast.dart';
 import 'notification_service.dart';
+import '../utils/app_logger.dart';
 
 /// Keeps the in-app inbox fresh while the app is open and turns each NEW
 /// notification into a real Android notification (status bar / notification
@@ -63,7 +64,9 @@ class _CustomerNotificationWatcherState extends ConsumerState<CustomerNotificati
     try {
       final raw = await _storage.read(key: _baselineKey);
       _lastNotifiedId = int.tryParse(raw ?? '');
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'customer_notification_watcher:66 $e'); // best-effort; logged in debug builds only
+    }
     _baselineLoaded = true;
   }
 

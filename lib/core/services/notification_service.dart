@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../routing/app_router.dart' show rootNavigatorKey;
+import '../push/launch_gate.dart';
+import '../utils/app_logger.dart';
 
 /// Posts real notifications to the device's system notification center
 /// (Android status bar / notification shade, iOS Notification Center) for
@@ -175,9 +177,14 @@ class NotificationService {
       }
       return;
     }
-    final context = rootNavigatorKey.currentContext;
-    if (context == null) return;
-    GoRouter.of(context).push(route);
+    void open(String r) {
+      final context = rootNavigatorKey.currentContext;
+      if (context == null) return;
+      GoRouter.of(context).push(r);
+    }
+
+    if (LaunchGate.hold(route, open)) return;
+    open(route);
   }
 
   // ── Always-on delivery card (Blinkit / Swiggy style) ─────────────────────────
@@ -237,7 +244,9 @@ class NotificationService {
     _liveSig.remove(bookingId);
     try {
       await _plugin.cancel(liveIdFor(bookingId));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'notification_service:246 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// Removes live cards left behind by an earlier run of the app (it was closed while a delivery was on its way)
@@ -253,7 +262,9 @@ class NotificationService {
           await _plugin.cancel(id);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'notification_service:262 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// Shows one notification. [routePayload], if given, is the in-app route

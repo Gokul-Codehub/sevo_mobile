@@ -3,6 +3,7 @@ import '../../../auth/domain/auth_return.dart';
 import '../../../../core/l10n/locale_controller.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -293,13 +294,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                     const SizedBox(height: 18),
                     Center(
-                      child: Text(
-                        '${Env.appName} v${Env.appVersion}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textHint,
-                          fontWeight: FontWeight.w500,
-                        ),
+                      // The installed version (pubspec version name + build), read from the phone - the old
+                      // hardcoded "v1.1.7" never changed with releases and confused support.
+                      child: FutureBuilder<PackageInfo>(
+                        future: _installedVersion,
+                        builder: (context, snap) {
+                          final info = snap.data;
+                          return Text(
+                            info == null
+                                ? Env.appName
+                                : '${Env.appName} v${info.version} (${info.buildNumber})',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textHint,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -844,3 +855,6 @@ Widget _buildAvatarFallback(String? name) {
     ),
   );
 }
+
+/// Read once per app run (the installed version cannot change while the app is open).
+final Future<PackageInfo> _installedVersion = PackageInfo.fromPlatform();

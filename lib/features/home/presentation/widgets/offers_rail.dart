@@ -66,7 +66,7 @@ class _OffersRailState extends ConsumerState<OffersRail> {
       final secs = widget.section.intSetting('interval_seconds', 4).clamp(2, 15).toInt();
       _timer = Timer.periodic(Duration(seconds: secs), (_) {
         final c = _controller;
-        if (!mounted || c == null || !c.hasClients) return;
+        if (!mounted || c == null || !c.hasClients || !TickerMode.getNotifier(context).value) return; // paused while covered
         final next = (_page + 1) % _count;
         c.animateToPage(next, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
       });

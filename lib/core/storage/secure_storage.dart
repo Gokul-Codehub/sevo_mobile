@@ -46,10 +46,23 @@ class SecureStorage {
   }
 
   // ── Access token ──────────────────────────────────────────────────────────
-  Future<String?> getAccessToken() => _readSafe(Env.keyAccessToken);
+  // Every API call needs the access token. Reading it from the encrypted Keystore each time added a few to tens of
+  // milliseconds per request on low-end phones, so the last value read or written is kept in memory (shared by every
+  // SecureStorage instance). Only a value actually found is cached: a failed read still goes back to the Keystore.
+  static String? _accessTokenMemo;
 
-  Future<void> setAccessToken(String token) =>
-      _storage.write(key: Env.keyAccessToken, value: token);
+  Future<String?> getAccessToken() async {
+    final memo = _accessTokenMemo;
+    if (memo != null && memo.isNotEmpty) return memo;
+    final value = await _readSafe(Env.keyAccessToken);
+    if (value != null && value.isNotEmpty) _accessTokenMemo = value;
+    return value;
+  }
+
+  Future<void> setAccessToken(String token) async {
+    await _storage.write(key: Env.keyAccessToken, value: token);
+    _accessTokenMemo = token;
+  }
 
   // ── Refresh token ─────────────────────────────────────────────────────────
   Future<String?> getRefreshToken() => _readSafe(Env.keyRefreshToken);
@@ -132,6 +145,7 @@ class SecureStorage {
 
   // ── Clear all (logout) ────────────────────────────────────────────────────
   Future<void> clearAll() async {
+    _accessTokenMemo = null;
     await _storage.delete(key: Env.keyAccessToken);
     await _storage.delete(key: Env.keyRefreshToken);
     await _storage.delete(key: Env.keyUserJson);

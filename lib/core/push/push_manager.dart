@@ -16,6 +16,7 @@ import '../../features/app_update/domain/app_update_models.dart' show CheckReaso
 import '../../features/auth/domain/auth_notifier.dart' show authProvider;
 import '../../features/booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
 import '../../routing/app_router.dart' show rootNavigatorKey;
+import 'launch_gate.dart';
 import '../foundation/foundation_repository.dart' show FoundationRepository;
 import '../network/api_client.dart' show apiClientProvider;
 import '../network/session_interceptors.dart' show SessionNotice;
@@ -162,7 +163,9 @@ class PushManager {
       // and paste the token into Firebase Console > Messaging > "Send test message".
       AppLogger.d('[PUSH]', 'registered=$ok permission=$allowed firebase=$available model=${facts.model}');
       AppLogger.d('[PUSH]', 'fcm_token=${token ?? "none"}');
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'push_manager:166 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// After sign-in: links the device to the user and refreshes the permission state.
@@ -266,15 +269,21 @@ final pushManagerProvider = Provider<PushManager>((ref) {
     installedReader: ref.watch(installedAppReaderProvider),
     onAppUpdate: () => unawaited(ref.read(appUpdateControllerProvider.notifier).check(CheckReason.manual)),
     onNavigate: (route) {
-      final context = rootNavigatorKey.currentContext;
-      if (context == null) return;
-      // Account-specific screens while signed out: sign in first, then continue to the screen.
-      if (PendingLink.needsSignIn(route) && !ref.read(isUserAuthenticatedProvider)) {
-        PendingLink.set(route);
-        GoRouter.of(context).push('/login');
-        return;
+      void open(String route) {
+        final context = rootNavigatorKey.currentContext;
+        if (context == null) return;
+        // Account-specific screens while signed out: sign in first, then continue to the screen.
+        if (PendingLink.needsSignIn(route) && !ref.read(isUserAuthenticatedProvider)) {
+          PendingLink.set(route);
+          GoRouter.of(context).push('/login');
+          return;
+        }
+        GoRouter.of(context).push(route);
       }
-      GoRouter.of(context).push(route);
+
+      // Opened from a closed app: let the launch splash play first, then open the screen on top of Home.
+      if (LaunchGate.hold(route, open)) return;
+      open(route);
     },
     showLocal: (title, body, route, eventKey) =>
         NotificationService.instance.show(title: title, body: body, routePayload: route, dedupeKey: eventKey),
@@ -309,12 +318,16 @@ final pushManagerProvider = Provider<PushManager>((ref) {
       try {
         unawaited(ref.read(notificationsControllerProvider.notifier).refresh(silent: true));
         ref.invalidate(myBookingsProvider(null));
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'push_manager:319 $e'); // best-effort; logged in debug builds only
+      }
     },
     onForceLogout: () async {
       try {
         await ref.read(secureStorageProvider).clearAll();
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'push_manager:324 $e'); // best-effort; logged in debug builds only
+      }
       SessionNotice.message.value = SessionNotice.revoked;
       ref.read(authProvider.notifier).forceUnauthenticated();
     },

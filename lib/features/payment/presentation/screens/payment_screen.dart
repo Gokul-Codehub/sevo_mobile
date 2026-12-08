@@ -1,4 +1,5 @@
 import '../../domain/payment_failure.dart';
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -70,6 +71,19 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     if (_leaving) return;
     if (!widget.fromCheckout) {
       context.goBack();
+      return;
+    }
+    final payState = ref.read(paymentControllerProvider);
+    // The payment is being checked with the bank right now: leaving must not withdraw a booking that may be paid.
+    if (payState is PaymentProcessing) {
+      AppToast.show(context, 'Please wait - we are confirming your payment.', type: AppToastType.info);
+      return;
+    }
+    // Paid, or the gateway took the money but the server has not confirmed it yet: keep the booking and show it.
+    final status = ref.read(bookingDetailProvider(widget.bookingId)).valueOrNull?.status.toLowerCase() ?? '';
+    final stillUnpaid = status.isEmpty || const {'draft', 'pending_payment', 'waiting_for_payment'}.contains(status);
+    if (payState is PaymentSuccess || (payState is PaymentFailed && payState.moneyMayBeTaken) || !stillUnpaid) {
+      context.go('/bookings/${widget.bookingId}');
       return;
     }
     final cancel = await showDialog<bool>(
@@ -200,14 +214,27 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     final isGrocery = booking?.isGroceryBooking ?? false;
     _accent = isGrocery ? AppColors.groceryGreen : AppColors.navy;
     _accentLight = isGrocery ? AppColors.groceryGreenLight : AppColors.primaryLight;
+    // Electrician / Plumbing: only the confirmation charge is due now (the server's own figure); the balance is paid
+    // after the service. Once it is paid, anything still due is the normal amount.
+    final confirmationDue = booking != null &&
+        booking.needsConfirmationPayment &&
+        booking.confirmationCharge > 0 &&
+        const {'waiting_for_payment', 'pending_payment', 'draft'}.contains(booking.status.toLowerCase());
     final amount = booking == null
         ? null
-        : (widget.paymentType == 'advance'
+        : (confirmationDue
+            ? Decimal.parse(booking.confirmationCharge.toStringAsFixed(2))
+            : widget.paymentType == 'advance'
             ? booking.advanceAmount
             : (widget.paymentType == 'balance'
                 ? booking.balanceAmount
                 : booking.totalAmount));
     final processing = paymentState is PaymentProcessing;
+    // Electrician / Plumbing after the confirmation is paid: the server works out what is still due (service charge
+    // only - materials are paid on site - minus what was paid). The booking total would be the wrong figure, so no
+    // number is promised here; the payment window shows the exact amount.
+    final serverDecidesAmount = booking != null && booking.needsConfirmationPayment && !confirmationDue;
+    final amountText = serverDecidesAmount ? 'Shown in payment window' : '₹${amount ?? ''}';
 
     return PopScope(
       canPop: false,
@@ -412,12 +439,22 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     label: 'Booking ID', value: booking.requestId, muted: true),
                 const SizedBox(height: 12),
                 _SummaryRow(
-                  label: widget.paymentType == 'advance'
-                      ? 'Advance amount'
-                      : 'Service amount',
-                  value: '₹${amount ?? ''}',
+                  label: confirmationDue
+                      ? 'Booking confirmation charge'
+                      : widget.paymentType == 'advance'
+                          ? 'Advance amount'
+                          : 'Service amount',
+                  value: amountText,
                   muted: true,
                 ),
+                if (confirmationDue) ...[
+                  const SizedBox(height: 12),
+                  _SummaryRow(
+                    label: 'Balance to pay after service',
+                    value: '₹${booking.balanceAfterService.toStringAsFixed(2)}',
+                    muted: true,
+                  ),
+                ],
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 14),
                   child: Divider(height: 1, color: AppColors.border),
@@ -426,7 +463,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                   value: amount?.toString() ?? '0',
                   child: _SummaryRow(
                     label: 'Total',
-                    value: '₹${amount ?? ''}',
+                    value: amountText,
                     bold: true,
                   ),
                 ),
@@ -496,7 +533,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     : BounceOnChange(
                         value: amount?.toString() ?? 'pay',
                         child: Text(
-                          amount == null ? 'Pay' : 'Pay ₹$amount',
+                          amount == null || serverDecidesAmount ? 'Pay' : 'Pay ₹$amount',
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,

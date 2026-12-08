@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'firebase_bootstrap.dart';
+import '../utils/app_logger.dart';
 
 /// Seam over Firebase Crashlytics (so the logic is testable).
 abstract class CrashBackend {
@@ -64,7 +65,9 @@ class CrashReporting {
       await _backend.setKey('app_key', appKey);
       if (version != null) await _backend.setKey('app_version', version);
       if (build != null) await _backend.setKey('build', '$build');
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'crash_reporting:67 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// Convenience for main(): reads the installed version itself.
@@ -75,7 +78,9 @@ class CrashReporting {
       final info = await PackageInfo.fromPlatform();
       version = info.version;
       build = int.tryParse(info.buildNumber);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'crash_reporting:78 $e'); // best-effort; logged in debug builds only
+    }
     await init(version: version, build: build);
   }
 
@@ -85,7 +90,9 @@ class CrashReporting {
     if (!installed) return;
     try {
       await _backend.setEnabled(_active && enabled);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'crash_reporting:88 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   void _hookHandlers() {

@@ -19,6 +19,7 @@ import '../../../home/domain/home_flow_mode.dart';
 import '../../domain/ai_assistant_models.dart';
 import '../../domain/ai_assistant_providers.dart';
 import '../../../../shared/utils/date_utils.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// Accent used by the redesigned chat (user bubble, send button, orb glow).
 const Color _kAiAccent = Color(0xFF12A4C8);
@@ -36,17 +37,27 @@ const Color _kAiInk = AppColors.primary;
 final ValueNotifier<bool> aiChatOpen = ValueNotifier<bool>(false);
 
 Future<void> showAiChatSheet(BuildContext context) async {
+  // Only one chat at a time: while it is open (or opening), further taps on the Ask AI tab do nothing. The flag is set
+  // synchronously, before anything can wait, so even rapid double/triple taps open a single sheet.
+  if (aiChatOpen.value) return;
+  aiChatOpen.value = true;
   // Server-controlled kill switch (flag "ai_mitra"): explain instead of opening a chat that would be refused.
   try {
     if (!ProviderScope.containerOf(context, listen: false).read(featureFlagProvider('ai_mitra'))) {
+      aiChatOpen.value = false;
       if (context.mounted) AppToast.show(context, 'The assistant is temporarily unavailable. Please try again later.', type: AppToastType.info);
       return;
     }
-  } catch (_) {}
-  aiChatOpen.value = true;
+  } catch (e) {
+    AppLogger.d('[SWALLOWED]', 'ai_chat_sheet:45 $e'); // best-effort; logged in debug builds only
+  }
   // Open on the shell's navigator (when available) so the bottom navigator
   // stays visible under the chat instead of being covered by the sheet.
   final shellContext = shellNavigatorKey.currentContext;
+  if (!(shellContext ?? context).mounted) {
+    aiChatOpen.value = false;
+    return;
+  }
   return showModalBottomSheet(
     context: shellContext ?? context,
     useRootNavigator: shellContext == null,
@@ -952,7 +963,9 @@ void openAiAssistantLink(BuildContext context, WidgetRef ref, String rawUrl) {
   if (external != null) {
     try {
       launchUrl(external, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'ai_chat_sheet:955 $e'); // best-effort; logged in debug builds only
+    }
     return;
   }
   final route = link.route;

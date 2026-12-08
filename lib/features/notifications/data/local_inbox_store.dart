@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../domain/notification_models.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// On-device copy of the booking alerts this phone has shown, so the in-app
 /// notification centre keeps a history even for events the server did not
@@ -36,6 +37,8 @@ class LocalInboxStore {
     try {
       final trimmed = items.take(maxItems).map((n) => n.toJson()).toList();
       await _storage.write(key: _key(userId), value: jsonEncode(trimmed));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'local_inbox_store:39 $e'); // best-effort; logged in debug builds only
+    }
   }
 }

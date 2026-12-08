@@ -89,9 +89,9 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
     return null;
   }
 
-  /// The AppBar title: the name of the main category being browsed (e.g.
-  /// "Dairy & Bakery"), not a fixed "Groceries". Falls back to "Groceries"
-  /// while the tree is still loading or empty.
+  /// The AppBar title: the name of the category currently shown in the grid
+  /// (the selected rail item, or the drilled-into parent), e.g. "Oil & Ghee".
+  /// Falls back to "Groceries" while the tree is still loading or empty.
   String _screenTitle(List<MarketplaceCategory>? tree) {
     const fallback = 'Groceries';
     if (tree == null) return fallback;
@@ -105,7 +105,25 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
         (_appliedInitialSlug ? null : _rootIdForSlug(roots, widget.initialCategorySlug)) ??
         defaultRoot.id;
     final root = roots.firstWhere((r) => r.id == id, orElse: () => defaultRoot);
-    final name = root.name.trim();
+
+    // Follow the same path the body renders: drill down, then pick the
+    // category highlighted in the rail, so the title always names exactly
+    // what the product grid is showing.
+    var parent = root;
+    for (final d in _drill) {
+      final next = parent.children.where((c) => c.id == d).firstOrNull;
+      if (next == null) break;
+      parent = next;
+    }
+    final subs = parent.children.where((c) => c.hasAnyProducts).toList();
+    var current = parent;
+    if (subs.isNotEmpty) {
+      current = subs.firstWhere(
+        (c) => c.id == _selectedSubcategoryId,
+        orElse: () => subs.first,
+      );
+    }
+    final name = current.name.trim();
     return name.isEmpty ? fallback : name;
   }
 

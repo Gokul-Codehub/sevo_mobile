@@ -16,6 +16,7 @@ import '../../payment/data/payment_repository.dart';
 import 'gt_models.dart';
 import 'logistics_models.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import '../../../core/utils/app_logger.dart';
 
 /// Currently selected booking appointment date.
 final selectedBookingDateProvider = StateProvider<DateTime>((ref) {
@@ -102,7 +103,9 @@ final currentSelectedDayProvider = FutureProvider.autoDispose<TimeSlotDay>((ref)
     Future.microtask(() {
       try {
         ref.read(slotWindowProvider.notifier).state = day;
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'logistics_providers:105 $e'); // best-effort; logged in debug builds only
+      }
     });
     return day;
   });
@@ -688,7 +691,9 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
       try {
         final last = await Geolocator.getLastKnownPosition();
         if (last != null && DateTime.now().difference(last.timestamp).abs() < const Duration(minutes: 20)) return last;
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'logistics_providers:691 $e'); // best-effort; logged in debug builds only
+      }
     }
     try {
       return await Geolocator.getCurrentPosition(
@@ -701,7 +706,9 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
       Position? last;
       try {
         last = await Geolocator.getLastKnownPosition();
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'logistics_providers:704 $e'); // best-effort; logged in debug builds only
+      }
       if (last != null) return last;
       rethrow;
     }

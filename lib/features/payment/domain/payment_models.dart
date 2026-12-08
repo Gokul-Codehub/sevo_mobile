@@ -171,12 +171,16 @@ final class PaymentSuccess extends PaymentState {
 }
 
 final class PaymentFailed extends PaymentState {
-  const PaymentFailed({required this.errorMessage, this.code, this.info});
+  const PaymentFailed({required this.errorMessage, this.code, this.info, this.moneyMayBeTaken = false});
   final String errorMessage;
   final int? code;
+
+  /// True when the gateway reported success (or the result is unknown) but the server could not confirm it yet:
+  /// money may already have left the customer's account, so the booking must NOT be withdrawn.
+  final bool moneyMayBeTaken;
 
   /// Why it failed, in plain language, with the next step (null for older failure paths).
   final PaymentFailureInfo? info;
   @override
-  List<Object?> get props => [errorMessage, code, info?.kind];
+  List<Object?> get props => [errorMessage, code, info?.kind, moneyMayBeTaken];
 }

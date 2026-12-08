@@ -12,6 +12,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
 import '../domain/app_update_controller.dart' show appUpdateStoreProvider;
 import '../domain/app_update_models.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// Reads the installed app info. Wrapped so tests can supply any build.
 abstract class InstalledAppReader {
@@ -52,7 +53,9 @@ class AppVersionRepository {
       String? deviceId;
       try {
         deviceId = await installId?.call();
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'app_version_repository:55 $e'); // best-effort; logged in debug builds only
+      }
       final response = await api.get(
         '/mobile/version-check/',
         queryParameters: {
@@ -127,14 +130,18 @@ class AppUpdateStore {
     try {
       await _storage.write(key: _kRequiredBuild, value: '$build');
       await _storage.write(key: _kRequiredName, value: versionName);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'app_version_repository:130 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<void> clearRequired() async {
     try {
       await _storage.delete(key: _kRequiredBuild);
       await _storage.delete(key: _kRequiredName);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'app_version_repository:137 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   /// "Maybe later" on an optional update: not shown again for this build until [until].
@@ -142,7 +149,9 @@ class AppUpdateStore {
     try {
       await _storage.write(key: _kSnoozeBuild, value: '$latestBuild');
       await _storage.write(key: _kSnoozeUntil, value: until.toIso8601String());
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'app_version_repository:145 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<bool> isSnoozed(int latestBuild, DateTime now) async {

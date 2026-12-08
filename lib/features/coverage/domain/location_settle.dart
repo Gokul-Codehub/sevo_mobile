@@ -7,6 +7,7 @@ import '../../auth/domain/auth_notifier.dart' show authLoadingProvider;
 import '../../booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
 import '../../catalog/data/marketplace_catalog_repository.dart' show deliveryPointProvider;
 import '../../logistics/domain/logistics_providers.dart' show customerLocationProvider;
+import '../../../core/utils/app_logger.dart';
 
 Future<void> _until(bool Function() done, Duration max) async {
   final end = DateTime.now().add(max);
@@ -33,7 +34,9 @@ final appLocationSettledProvider = FutureProvider<void>((ref) async {
     () async {
       try {
         await ref.read(customerLocationProvider.notifier).ready.timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'location_settle:36 $e'); // best-effort; logged in debug builds only
+      }
     }(),
     // The stored session decides whether saved addresses exist.
     _until(() => !ref.read(authLoadingProvider), const Duration(seconds: 3)),
@@ -41,13 +44,17 @@ final appLocationSettledProvider = FutureProvider<void>((ref) async {
   if (!known() && ref.read(isUserAuthenticatedProvider)) {
     try {
       await ref.read(addressListProvider.future).timeout(const Duration(seconds: 5));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'location_settle:44 $e'); // best-effort; logged in debug builds only
+    }
     // The last used address is picked a moment after the list arrives (it is read from storage).
     await _until(known, const Duration(seconds: 2));
   }
   if (!known()) {
     try {
       await ref.read(customerLocationProvider.notifier).autoDetectIfNeeded().timeout(const Duration(seconds: 4));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'location_settle:51 $e'); // best-effort; logged in debug builds only
+    }
   }
 });

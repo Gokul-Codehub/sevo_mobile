@@ -521,7 +521,7 @@ class _RotatingHeroGreetingState extends State<_RotatingHeroGreeting> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(milliseconds: 2200), (_) {
-      if (!mounted) return;
+      if (!mounted || !TickerMode.getNotifier(context).value) return; // paused while another page covers Home
       setState(() => _index = (_index + 1) % widget.words.length);
     });
   }

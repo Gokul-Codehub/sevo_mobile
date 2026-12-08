@@ -515,7 +515,8 @@ class _AnimatedSearchHintsState extends State<_AnimatedSearchHints> {
     super.initState();
     if (widget.hints.isNotEmpty) {
       _timer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
-        if (mounted) {
+        // Paused while another page covers Home (TickerMode off): no rebuilds nobody can see.
+        if (mounted && TickerMode.getNotifier(context).value) {
           setState(() {
             _index = (_index + 1) % widget.hints.length;
           });

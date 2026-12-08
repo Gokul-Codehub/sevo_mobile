@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../l10n/app_localizations_en.dart';
+import '../utils/app_logger.dart';
 
 /// `context.l10n.signOut` - falls back to English when no localization is installed (tests, early start-up).
 extension L10nContext on BuildContext {
@@ -32,7 +33,9 @@ class LocaleStore {
   Future<void> write(String code) async {
     try {
       await _storage.write(key: _key, value: code);
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'locale_controller:35 $e'); // best-effort; logged in debug builds only
+    }
   }
 }
 

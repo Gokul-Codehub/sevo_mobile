@@ -202,7 +202,7 @@ class ActiveQuoteCard extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton(
-                      onPressed: isDeciding ? null : () => _acceptFlow(context, ref, quote),
+                      onPressed: isDeciding ? null : () => _acceptFlow(context, ref, quote, confirmationFlow: booking.needsConfirmationPayment),
                       child: isDeciding
                           ? const SizedBox(
                               width: 16,
@@ -221,7 +221,7 @@ class ActiveQuoteCard extends ConsumerWidget {
     );
   }
 
-  Future<void> _acceptFlow(BuildContext context, WidgetRef ref, QuoteSummary quote) async {
+  Future<void> _acceptFlow(BuildContext context, WidgetRef ref, QuoteSummary quote, {bool confirmationFlow = false}) async {
     var agreed = false;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -236,6 +236,13 @@ class ActiveQuoteCard extends ConsumerWidget {
                   ? 'The quoted total is ₹${quote.displayTotal}. Your earlier payment already covers the advance.'
                   : 'The quoted total is ₹${quote.displayTotal}. After accepting, pay the '
                       '₹${quote.additionalAdvanceDue != null && quote.additionalAdvanceDue! > Decimal.zero ? quote.additionalAdvanceDue : quote.advanceAmount} advance so the technician can start; the rest is due after the work.')
+              : confirmationFlow
+              // Electrician / Plumbing: the booking confirmation payment is already counted. Spare parts and materials
+              // are paid directly on site; the service charge is paid online once the work is complete. The server
+              // works out the exact amounts, so none are promised here.
+              ? 'The quoted total is ₹${quote.displayTotal}. Your booking confirmation payment is already counted. '
+                  'Spare parts and materials are paid directly to the technician on site; the service charge is paid '
+                  'online after the work is completed.'
               : 'You will be charged ₹${quote.displayTotal} for this work. '
                   'Once accepted, we\'ll create your service booking.',
         ),

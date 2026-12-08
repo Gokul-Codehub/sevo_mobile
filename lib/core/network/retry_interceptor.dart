@@ -33,7 +33,10 @@ class RetryInterceptor extends Interceptor {
   Future<void> onError(DioException err, ErrorInterceptorHandler handler) async {
     final options = err.requestOptions;
     final attempt = (options.extra[_attemptKey] as int?) ?? 0;
-    if (attempt >= delays.length || !shouldRetry(err)) {
+    // A server that is slow to answer (receive timeout, up to 20 s each) is retried once, not three times: three
+    // more waits kept the customer on a spinner for about a minute before any error appeared.
+    final slowAnswer = err.type == DioExceptionType.receiveTimeout;
+    if (attempt >= delays.length || (slowAnswer && attempt >= 1) || !shouldRetry(err)) {
       handler.next(err);
       return;
     }

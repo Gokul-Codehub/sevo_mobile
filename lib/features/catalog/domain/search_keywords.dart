@@ -11,6 +11,7 @@ import '../data/catalog_repository.dart';
 import '../data/marketplace_catalog_repository.dart';
 import 'catalog_models.dart';
 import 'catalog_providers.dart';
+import '../../../core/utils/app_logger.dart';
 
 // Search is split in two, Amazon-style:
 //   1. while TYPING, the search box shows plain keyword suggestions (no
@@ -208,10 +209,14 @@ final searchVocabularyProvider =
 
       walk(tree);
     }
-  } catch (_) {}
+  } catch (e) {
+    AppLogger.d('[SWALLOWED]', 'search_keywords:211 $e'); // best-effort; logged in debug builds only
+  }
   try {
     out.addAll(await ref.watch(trendingKeywordsProvider(mode).future));
-  } catch (_) {}
+  } catch (e) {
+    AppLogger.d('[SWALLOWED]', 'search_keywords:214 $e'); // best-effort; logged in debug builds only
+  }
   return out.where((e) => e.isNotEmpty).toList();
 });
 
@@ -235,7 +240,9 @@ final searchSuggestionsProvider = FutureProvider.autoDispose
       final fromServer = keywordsFromSuggestions(Map<String, dynamic>.from(data), p.mode, q);
       if (fromServer.isNotEmpty) return fromServer;
     }
-  } catch (_) {}
+  } catch (e) {
+    AppLogger.d('[SWALLOWED]', 'search_keywords:238 $e'); // best-effort; logged in debug builds only
+  }
 
   try {
     final vocab = await ref.watch(searchVocabularyProvider(p.mode).future);
@@ -267,13 +274,17 @@ class RecentSearchesNotifier extends StateNotifier<List<String>> {
       if (list is List && mounted) {
         state = list.map((e) => e.toString()).take(_max).toList();
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'search_keywords:270 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<void> _save() async {
     try {
       await _storage.write(key: _key, value: jsonEncode(state));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'search_keywords:276 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<void> add(String query) async {
@@ -838,7 +849,9 @@ class SearchPager extends StateNotifier<SearchPageState> {
           return base.copyWith(products: out, hasNext: false);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'search_keywords:841 $e'); // best-effort; logged in debug builds only
+    }
     return base;
   }
 }
@@ -949,7 +962,8 @@ class SearchRefine {
       case SearchSort.discount:
         out.sort((a, b) => (b.discountPercent ?? 0).compareTo(a.discountPercent ?? 0));
     }
-    return out;
+    // Out-of-stock items always sit at the bottom, whatever the sort (order within each group is kept).
+    return [...out.where((s) => s.inStock), ...out.where((s) => !s.inStock)];
   }
 }
 
@@ -1146,7 +1160,9 @@ final exploreOtherProvider = FutureProvider.autoDispose
   var subList = match.subcategories;
   try {
     subList = await ref.watch(subServicesProvider(match.slug).future);
-  } catch (_) {}
+  } catch (e) {
+    AppLogger.d('[SWALLOWED]', 'search_keywords:1150 $e'); // best-effort; logged in debug builds only
+  }
   final hitServices = st.hitServices.toSet();
   final subs = subList.where((s) => !hitServices.contains(s.id)).toList();
   if (subs.isNotEmpty && subList.length >= 2) {

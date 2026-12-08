@@ -9,6 +9,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
 import '../domain/gt_models.dart';
 import '../domain/logistics_models.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// Repository for serviceability checks and booking slot logistics.
 class LogisticsRepository {
@@ -37,7 +38,9 @@ class LogisticsRepository {
             lat = hits.first.latitude;
             lng = hits.first.longitude;
           }
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'logistics_repository:40 $e'); // best-effort; logged in debug builds only
+        }
       }
     }
     if (lat == null || lng == null) return Success(ServiceabilityResult.couldNotCheck());

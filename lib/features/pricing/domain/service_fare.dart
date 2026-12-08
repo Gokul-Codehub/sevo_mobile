@@ -28,9 +28,12 @@ class ServiceFare {
   static final Decimal defaultPlatformFee = Decimal.fromInt(29);
 
   /// [lines] = (service, line total for that service incl. quantity).
+  /// [flatPlatformFee]: the confirmation categories' one flat platform fee per booking (server rule), used instead
+  /// of the packages' own fees when given.
   factory ServiceFare.fromLines(
-    Iterable<({ServiceItem service, Decimal lineTotal})> lines,
-  ) {
+    Iterable<({ServiceItem service, Decimal lineTotal})> lines, {
+    Decimal? flatPlatformFee,
+  }) {
     var itemTotal = Decimal.zero;
     var gst = Decimal.zero;
     Decimal? maxFee;
@@ -43,7 +46,7 @@ class ServiceFare {
       final fee = line.service.platformFee ?? defaultPlatformFee;
       if (maxFee == null || fee > maxFee) maxFee = fee;
     }
-    final fee = (itemTotal > Decimal.zero) ? (maxFee ?? Decimal.zero) : Decimal.zero;
+    final fee = (itemTotal > Decimal.zero) ? (flatPlatformFee ?? maxFee ?? Decimal.zero) : Decimal.zero;
     return ServiceFare(itemTotal: itemTotal, gst: gst, platformFee: fee);
   }
 }

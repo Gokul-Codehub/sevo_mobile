@@ -10,6 +10,7 @@ import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
 import '../domain/booking_models.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// Repository for booking creation, lifecycle management, and actions.
 class BookingRepository {
@@ -462,7 +463,9 @@ class BookingRepository {
           return Booking.fromJson(inner);
         });
         if (parsed is Success<Booking> && parsed.data.id == id) return parsed;
-      } on Exception catch (_) {}
+      } on Exception catch (e) {
+        AppLogger.d('[SWALLOWED]', 'booking_repository:465 $e'); // best-effort; logged in debug builds only
+      }
 
       // 1. Live authenticated backend returns customer bookings on /booking/my-bookings/
       final listResult = await getMyBookings();
@@ -621,7 +624,9 @@ class BookingRepository {
         try {
           final decoded = jsonDecode(utf8.decode(data));
           if (decoded is Map) msg = (decoded['message'] ?? decoded['error'] ?? decoded['detail'])?.toString();
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'booking_repository:624 $e'); // best-effort; logged in debug builds only
+        }
         return Failure(ValidationError(msg ?? 'The server did not return a valid PDF (${data.length} bytes). Please try again.'));
       }
       return Success(Uint8List.fromList(data));
@@ -668,8 +673,12 @@ class CancellationPreview {
     required this.isPaid,
     required this.locked,
     this.message,
+    this.confirmationRetained = 0,
   });
 
+  /// Electrician / Plumbing: the part of the confirmation payment that is NOT refunded because the technician has
+  /// already inspected on site (already taken off [refund] by the server).
+  final double confirmationRetained;
   final double fee;
   final double refund;
   final double total;
@@ -690,6 +699,7 @@ class CancellationPreview {
       isPaid: j['is_paid'] == true,
       locked: j['cancellation_locked'] == true,
       message: msg.isEmpty ? null : msg,
+      confirmationRetained: num_(j['confirmation_retained']),
     );
   }
 }

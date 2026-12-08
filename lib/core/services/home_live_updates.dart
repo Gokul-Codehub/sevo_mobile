@@ -8,6 +8,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../config/env.dart';
 import '../../features/home/data/home_studio_repository.dart';
 import '../../features/home/data/homepage_repository.dart';
+import '../utils/app_logger.dart';
 
 /// Live push for the Home page.
 ///
@@ -55,7 +56,9 @@ class HomeLiveUpdates {
       _heartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
         try {
           _channel?.sink.add(jsonEncode({'type': 'ping'}));
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'home_live_updates:58 $e'); // best-effort; logged in debug builds only
+        }
       });
     } catch (e) {
       debugPrint('[HomeLive] connect failed: $e');
@@ -98,7 +101,9 @@ class HomeLiveUpdates {
     _sub = null;
     try {
       _channel?.sink.close();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'home_live_updates:101 $e'); // best-effort; logged in debug builds only
+    }
     _channel = null;
   }
 

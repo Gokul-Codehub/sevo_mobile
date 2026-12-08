@@ -16,6 +16,7 @@ import '../../domain/logistics_providers.dart';
 import '../widgets/gt_coverage_map.dart';
 import '../../../../shared/maps/sevo_map_style.dart';
 import '../../../../shared/utils/app_toast.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// Drop-off location picker for Goods & Transport.
 ///
@@ -298,7 +299,9 @@ class _DropLocationPickerScreenState extends ConsumerState<DropLocationPickerScr
                   moved = true;
                 }
               }
-            } catch (_) {}
+            } catch (e) {
+              AppLogger.d('[SWALLOWED]', 'drop_location_picker_screen:301 $e'); // best-effort; logged in debug builds only
+            }
             if (!mounted) return;
             setState(() {
               _address = text;

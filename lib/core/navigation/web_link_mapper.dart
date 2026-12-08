@@ -70,7 +70,7 @@ AppLink resolveWebLink(String rawUrl, {Set<String>? knownCategorySlugs}) {
       claimServiceSlug: (q['service'] ?? '').trim().isEmpty ? null : q['service']!.trim(),
     );
   }
-  if (path == '/booking' || path == '/services' || path == '/categories') {
+  if (path == '/booking' || path == '/services' || path == '/categories' || path == '/booking/services') {
     return const AppLink(route: '/categories');
   }
   if (path.startsWith('/trucks')) return const AppLink(route: '/goods-transport/booking?category=truck');
@@ -85,9 +85,28 @@ AppLink resolveWebLink(String rawUrl, {Set<String>? knownCategorySlugs}) {
   }
   // A grocery order's own page (the delivery-OTP notification links here).
   if (RegExp(r'^/grocery-orders/[A-Za-z0-9_-]+$').hasMatch(path)) return AppLink(route: path);
-  if (path == '/bookings' || path == '/my-bookings' || path == '/customer/bookings') {
+  // The chatbot's "Current bookings" / "Past services" chips link to the website's /account/bookings.
+  if (const {'/bookings', '/my-bookings', '/customer/bookings', '/account/bookings', '/account/orders', '/orders', '/my-orders'}
+      .contains(path)) {
     return const AppLink(route: '/bookings');
   }
+  // One booking (numeric id) -> the app's booking page; a booking code instead opens live tracking, which accepts both.
+  final oneBooking = RegExp(r'^/(?:account/|customer/|my-)?bookings?/([A-Za-z0-9_-]+)$').firstMatch(path);
+  if (oneBooking != null) {
+    final id = oneBooking.group(1)!;
+    if (id != 'services') {
+      return AppLink(route: int.tryParse(id) != null ? '/bookings/$id' : '/track/${Uri.encodeComponent(id)}');
+    }
+  }
+  final track = RegExp(r'^/(?:track|tracking)/([A-Za-z0-9_-]+)$').firstMatch(path);
+  if (track != null) return AppLink(route: '/track/${track.group(1)}');
+  if (path == '/' || path == '/home') return const AppLink(route: '/');
+  if (const {'/login', '/signin', '/sign-in', '/signup', '/register'}.contains(path)) return const AppLink(route: '/login');
+  if (path == '/account' || path == '/my-account') return const AppLink(route: '/profile');
+  if (path == '/account/addresses' || path == '/addresses') return const AppLink(route: '/addresses');
+  if (path == '/account/payments' || path == '/payments' || path == '/my-payments') return const AppLink(route: '/my-payments');
+  if (path == '/account/refunds' || path == '/refunds' || path == '/my-refunds') return const AppLink(route: '/my-refunds');
+  if (path == '/notifications' || path == '/account/notifications') return const AppLink(route: '/notifications');
   // Combo offers: the website's /marketplace/combo/<id> (and /combos) -> the
   // app's combo screens.
   final combo = RegExp(r'^/(?:marketplace/)?(?:combo|combos|baskets?)(?:/(\d+))?$').firstMatch(path);
@@ -118,6 +137,16 @@ AppLink resolveWebLink(String rawUrl, {Set<String>? knownCategorySlugs}) {
   // A support reply opens its ticket (/support/tickets/<id>) and the other support screens inside the app. Only the bare
   // /support was mapped, so tapping a "Support replied" notification in the notification list opened the website.
   if (path.startsWith('/support/') && RegExp(r'^/support/(tickets/\d+|requests|new)$').hasMatch(path)) {
+    return AppLink(route: uri.hasQuery ? '$path?${uri.query}' : path);
+  }
+
+  // Any other path the app itself has a screen for opens that screen, not the website.
+  const appPrefixes = [
+    '/categories/', '/services/', '/products/', '/recipes/', '/brand/', '/baskets/', '/grocery-orders',
+    '/groceries/seller-hub', '/vegetables/seller-hub', '/search', '/goods-transport/', '/ac-inspection',
+    '/feedback/', '/work-extension/',
+  ];
+  if (appPrefixes.any((p) => path == p || path.startsWith(p))) {
     return AppLink(route: uri.hasQuery ? '$path?${uri.query}' : path);
   }
 

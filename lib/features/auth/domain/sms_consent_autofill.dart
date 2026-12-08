@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:smart_auth/smart_auth.dart';
 
 import 'otp_autofill.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// Reads the sign-in code from the SMS that arrives on THIS phone, using Android's SMS User Consent API.
 ///
@@ -62,7 +63,9 @@ class SmsUserConsentAutofill implements OtpAutofill {
     _active = false;
     try {
       if (_supported) await SmartAuth.instance.removeUserConsentApiListener();
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'sms_consent_autofill:65 $e'); // best-effort; logged in debug builds only
+    }
     await _controller?.close();
     _controller = null;
   }

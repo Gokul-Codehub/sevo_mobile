@@ -73,11 +73,14 @@ class GatewayPaymentLauncher implements PaymentLauncher {
       if (!done.isCompleted) done.complete(PaymentCompletion(askServer: true, paymentId: r.paymentId ?? '', signature: r.signature ?? ''));
     });
     rp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
-      // Razorpay reports code 2 (PAYMENT_CANCELLED) when the customer backs out of the payment screen.
+      // Razorpay reports PAYMENT_CANCELLED (code 0) when the customer backs out of the payment screen. (Code 2 is
+      // INVALID_OPTIONS - a real error - so it must not be treated as a cancel.) The message is a second signal for
+      // platforms that report the cancel with a different code.
+      final cancelled = r.code == Razorpay.PAYMENT_CANCELLED || (r.message ?? '').toLowerCase().contains('cancel');
       if (!done.isCompleted) {
         done.complete(PaymentCompletion(
           askServer: false,
-          cancelledByUser: r.code == 2,
+          cancelledByUser: cancelled,
           message: (r.message ?? '').isEmpty ? 'Payment was not completed.' : r.message,
         ));
       }

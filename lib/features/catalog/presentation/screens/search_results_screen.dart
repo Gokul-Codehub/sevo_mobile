@@ -13,6 +13,7 @@ import '../../domain/search_keywords.dart';
 import '../widgets/product_card.dart';
 import '../widgets/service_card.dart';
 import '../../../../core/navigation/safe_back.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// The search-box "pill" at the top of a results page: shows what was
 /// searched; tapping it goes back to the suggestions page to refine it.
@@ -763,7 +764,9 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
         'session_id': _searchSession,
         'metadata': {'source': 'search_results', 'device': 'flutter_app'},
       }).then<void>((_) {}, onError: (Object _) {});
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'search_results_screen:766 $e'); // best-effort; logged in debug builds only
+    }
   }
   late final _Key _key = (q: widget.query.trim(), mode: SearchMode.groceries);
 

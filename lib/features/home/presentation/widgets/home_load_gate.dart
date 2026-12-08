@@ -9,6 +9,7 @@ import '../../../../shared/widgets/branded_loading_screen.dart';
 import '../../../catalog/domain/catalog_providers.dart';
 import '../../data/homepage_repository.dart' show homepageConfigProvider;
 import 'home_layout_skeleton.dart';
+import '../../../../core/utils/app_logger.dart';
 
 /// How long the shape-of-Home skeleton is shown before the branded loader takes over (a load longer than this is
 /// unusual, so only then does the full-screen splash appear).
@@ -71,7 +72,9 @@ class _HomeLoadGateState extends ConsumerState<HomeLoadGate> {
       if (!mounted) return;
       try {
         _container.read(fullScreenLoaderActiveProvider.notifier).state = value;
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'home_load_gate:74 $e'); // best-effort; logged in debug builds only
+      }
     });
   }
 

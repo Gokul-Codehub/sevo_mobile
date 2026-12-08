@@ -18,7 +18,10 @@ import 'app_colors.dart';
 abstract final class AppTheme {
   AppTheme._();
 
-  static ThemeData get light => _build(_FlowSwatch.services);
+  /// Built ONCE per app run. It used to be a getter that rebuilt the whole ThemeData (colour scheme, every component
+  /// theme and the Google Fonts text theme) each time the app root rebuilt - wasted work on start-up and on every
+  /// locale / auth change, and a new Theme object that made every themed widget check itself again.
+  static final ThemeData light = _build(_FlowSwatch.services);
 
   /// Cached — the grocery routes wrap themselves in this on every build.
   static final ThemeData grocery = _build(_FlowSwatch.groceries);
@@ -65,7 +68,7 @@ abstract final class AppTheme {
       );
 
   // ── Typography ──────────────────────────────────────────────────────────────
-  static TextTheme get _textTheme => GoogleFonts.interTextTheme(
+  static final TextTheme _textTheme = GoogleFonts.interTextTheme(
         const TextTheme(
           displayLarge: TextStyle(
             fontSize: 28,

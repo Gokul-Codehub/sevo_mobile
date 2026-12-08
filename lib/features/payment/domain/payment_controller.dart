@@ -133,7 +133,7 @@ class PaymentController extends Notifier<PaymentState> {
     final options = {
       'key': order.keyId,
       'amount': order.amountInPaise,
-      'name': 'CalServices',
+      'name': 'SevoNiq',
       'description': 'Booking #${booking.requestId}',
       'order_id': order.orderId,
       'prefill': {
@@ -145,7 +145,7 @@ class PaymentController extends Notifier<PaymentState> {
           'name': currentUser.name!,
       },
       'theme': {
-        'color': '#0F766E', // CalServices brand teal primary
+        'color': '#0D253A', // SevoNiq services navy (grocery orders use their own green checkout)
       },
       'retry': {'enabled': true, 'max_count': 3},
     };
@@ -249,10 +249,28 @@ class PaymentController extends Notifier<PaymentState> {
           ref.invalidate(bookingDetailProvider(bookingId));
         }
         ref.invalidate(myBookingsProvider);
-      case Failure(:final error):
+      case Failure():
+        // The verify call did not get through (network drop, timeout) or the server could not confirm yet. When the
+        // gateway itself reported success, ask the server to check the order with Razorpay directly a few times before
+        // giving up - the customer may already have paid.
+        if (paymentId.isNotEmpty && orderId.isNotEmpty && bookingId > 0) {
+          state = const PaymentProcessing(statusMessage: 'Confirming your payment with the bank...');
+          for (var attempt = 0; attempt < 4; attempt++) {
+            if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 5));
+            if (await _repo.reconcilePayment(bookingId: bookingId, orderId: orderId)) {
+              AnalyticsManager.instance.track(AnalyticsEvents.paymentSucceeded);
+              state = PaymentSuccess(paymentId: paymentId, orderId: orderId, bookingId: bookingId);
+              ref.invalidate(bookingDetailProvider(bookingId));
+              ref.invalidate(myBookingsProvider);
+              return;
+            }
+          }
+        }
         state = PaymentFailed(
           errorMessage: notPaidMessage ??
               "We received your payment but are still confirming it. If your booking doesn't update shortly, please contact support - your money is safe.",
+          // Paytm / unknown results and Razorpay successes the server has not confirmed: money may have moved.
+          moneyMayBeTaken: notPaidMessage != null || paymentId.isNotEmpty,
         );
     }
     if (bookingId > 0) ref.invalidate(bookingDetailProvider(bookingId));

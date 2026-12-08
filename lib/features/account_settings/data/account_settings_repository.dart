@@ -10,6 +10,7 @@ import '../../../core/foundation/foundation_repository.dart' show FoundationRepo
 import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
 import '../../booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
+import '../../../core/utils/app_logger.dart';
 
 class DeviceSession {
   const DeviceSession({
@@ -70,7 +71,9 @@ class AccountSettingsRepository {
       String? deviceId;
       try {
         deviceId = await installId?.call();
-      } catch (_) {}
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'account_settings_repository:73 $e'); // best-effort; logged in debug builds only
+      }
       await api.post('/app/feedback/', data: {
         'category': category,
         'message': message.trim(),
@@ -184,7 +187,9 @@ class AccountSettingsRepository {
       final map = await localPreferences();
       map[field] = value;
       await _local.write(key: _prefsKey, value: jsonEncode(map));
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'account_settings_repository:187 $e'); // best-effort; logged in debug builds only
+    }
   }
 
   Future<Result<Map<String, bool>>> preferences({bool signedIn = false}) async {

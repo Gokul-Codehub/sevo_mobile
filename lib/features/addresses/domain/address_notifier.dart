@@ -10,6 +10,7 @@ import '../../booking/domain/cart_notifier.dart' show isUserAuthenticatedProvide
 import '../../logistics/domain/logistics_providers.dart' show customerLocationProvider;
 import '../data/address_repository.dart';
 import 'address_models.dart';
+import '../../../core/utils/app_logger.dart';
 
 /// The server allows at most this many saved addresses per customer.
 const int kMaxSavedAddresses = 10;
@@ -149,7 +150,9 @@ class AddressListNotifier extends AsyncNotifier<List<Address>> {
               String? raw;
               try {
                 raw = await ref.read(secureStorageProvider).getSelectedAddressJson();
-              } catch (_) {}
+              } catch (e) {
+                AppLogger.d('[SWALLOWED]', 'address_notifier:152 $e'); // best-effort; logged in debug builds only
+              }
               if (ref.read(selectedAddressProvider) != null) return; // chosen while we were reading
               final start = startingAddress(data, parseLastDeliveryChoice(raw));
               if (start != null) ref.read(selectedAddressProvider.notifier).state = start;

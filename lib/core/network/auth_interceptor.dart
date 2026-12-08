@@ -31,6 +31,8 @@ class AuthInterceptor extends Interceptor {
 
   Completer<String?>? _refreshCompleter;
 
+  static const _authRetriedKey = 'authRetried';
+
   @override
   Future<void> onRequest(
     RequestOptions options,
@@ -60,8 +62,13 @@ class AuthInterceptor extends Interceptor {
         err.requestOptions.path.contains('/auth/customer/otp/') ||
         err.requestOptions.path.contains('/auth/logout/');
 
+    // A request that was already retried once with a fresh token and STILL got 401 is not a token problem (the
+    // endpoint refuses this user, or uses another auth scheme). Refreshing again would loop forever, rotating the
+    // tokens on every pass, so it fails here instead.
+    final alreadyRetried = err.requestOptions.extra[_authRetriedKey] == true;
+
     // Only attempt refresh for 401 on non-auth endpoints
-    if (statusCode != 401 || isSkipAuth || isAuthEndpoint) {
+    if (statusCode != 401 || isSkipAuth || isAuthEndpoint || alreadyRetried) {
       handler.next(err);
       return;
     }
@@ -195,7 +202,7 @@ class AuthInterceptor extends Interceptor {
       validateStatus: requestOptions.validateStatus,
       receiveTimeout: requestOptions.receiveTimeout,
       sendTimeout: requestOptions.sendTimeout,
-      extra: requestOptions.extra,
+      extra: {...requestOptions.extra, _authRetriedKey: true},
     );
 
     return dio.request<dynamic>(

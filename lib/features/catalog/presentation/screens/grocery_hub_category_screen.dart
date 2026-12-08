@@ -32,6 +32,11 @@ class GroceryHubCategoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Out-of-stock products go to the bottom of the list.
+    final products = [
+      ...group.products.where((p) => p.inStock),
+      ...group.products.where((p) => !p.inStock),
+    ];
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -52,7 +57,7 @@ class GroceryHubCategoryScreen extends StatelessWidget {
           final cols = AppResponsive.productColumns(constraints.maxWidth);
           return GridView.builder(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-            itemCount: group.products.length,
+            itemCount: products.length,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: cols,
               crossAxisSpacing: 10,
@@ -60,7 +65,7 @@ class GroceryHubCategoryScreen extends StatelessWidget {
               childAspectRatio: 0.62,
             ),
             itemBuilder: (context, i) => ProductCard(
-              service: group.products[i].toServiceItem(),
+              service: products[i].toServiceItem(),
             ),
           );
         },

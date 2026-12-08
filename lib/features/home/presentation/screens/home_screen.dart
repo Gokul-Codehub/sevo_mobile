@@ -106,7 +106,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// search bar, categories) is still on screen, easing to 1 as it scrolls
   /// away — at which point a compact copy of the three is pinned at the top.
   /// Scrolling back to the top eases it back to 0.
-  final _scroll = ScrollController();
+  late final _scroll = ScrollController(initialScrollOffset: _restoredOffset());
+
+  /// Where Home was scrolled to (and in which mode) when the customer switched to another tab. Switching tabs
+  /// rebuilds Home, so without this the customer always landed back at the top. Kept for this app run only.
+  static double _savedOffset = 0;
+  static Object? _savedMode;
+  Object? _modeOnScreen;
+
+  double _restoredOffset() {
+    final mode = ref.read(homeFlowModeProvider);
+    return (_savedMode == mode) ? _savedOffset : 0;
+  }
+
   final _collapse = ValueNotifier<double>(100000);
   /// Shows the "Back to top" button once the customer has scrolled well down the page.
   final _showBackToTop = ValueNotifier<bool>(false);
@@ -240,6 +252,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void dispose() {
     _cancelNavIdleReveal();
     _resumeRefresh.detach();
+    if (_scroll.hasClients) {
+      _savedOffset = _scroll.offset;
+      _savedMode = _modeOnScreen; // not ref: Riverpod forbids ref in dispose()
+    }
     _scroll.dispose();
     _collapse.dispose();
     _showBackToTop.dispose();
@@ -387,6 +403,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // sets this instead of navigating away — see _flowModeForCard and the
     // quick-access onTap below.
     final flowMode = ref.watch(homeFlowModeProvider);
+    _modeOnScreen = flowMode;
     final themeGroceries = homepageConfigForTopCards?.themeGroceries ?? MobileHomeTheme.empty;
     final themeServices = homepageConfigForTopCards?.themeServices ?? MobileHomeTheme.empty;
     final adminTheme = flowMode == HomeFlowMode.groceries ? themeGroceries : themeServices;

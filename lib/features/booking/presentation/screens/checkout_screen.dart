@@ -86,6 +86,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _slotKey = GlobalKey(debugLabel: 'slot');
   final _addressKey = GlobalKey(debugLabel: 'address');
   bool _isLoading = false;
+
+  /// One key per booking attempt, re-sent on every retry: if the network drops after the server has already created
+  /// the booking, the retry returns that same booking instead of creating a second one (and a second charge).
+  /// Cleared only once a booking is confirmed created.
+  String? _bookingKey;
+
+  /// Electrician / Plumbing (admin-set categories): a confirmation charge is paid online now and the rest after the
+  /// service, with a flat platform fee. Worked out in build() from the server's pricing config; the server applies
+  /// the same rule when the booking is created.
+  bool _confirmationFlow = false;
+  Decimal _confirmationCharge = Decimal.zero;
+
+  String? _bookingCategorySlug(List<CartItem> cartItems) {
+    final s = _scheduledService ?? (cartItems.isNotEmpty ? cartItems.first.service : null);
+    return s?.categorySlug;
+  }
   ServiceItem? _scheduledService;
   int _serviceQuantity = 1;
   String? _appliedCouponCode;
@@ -325,11 +341,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     // 2026-10-12: services are priced exactly like the web app / backend
     // (home_services_pricing.py) -- each package's own GST rate, one
     // platform fee per booking -- see ServiceFare.
+    final orderPricing = ref.read(pricingConfigProvider);
+    final orderIsConfirmation =
+        !_isMason && orderPricing.isConfirmationCategory(_bookingCategorySlug(ref.read(cartProvider)));
     final orderFare = ServiceFare.fromLines(
       (_scheduledService != null
               ? [CartItem(service: _scheduledService!, quantity: _serviceQuantity)]
               : ref.read(cartProvider))
           .map((i) => (service: i.service, lineTotal: i.totalPrice)),
+      flatPlatformFee: orderIsConfirmation ? orderPricing.confirmationPlatformFee : null,
     );
     final Decimal placeOrderServiceFee = orderFare.platformFee;
     final Decimal placeOrderTaxes = orderFare.gst;
@@ -342,9 +362,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         ? masonFee
         : (placeOrderRawTotal > Decimal.zero ? placeOrderRawTotal : Decimal.zero);
 
+    _bookingKey ??= 'app-svc-${DateTime.now().microsecondsSinceEpoch}';
     final result = await ref
         .read(bookingActionControllerProvider.notifier)
         .createBooking(
+          idempotencyKey: _bookingKey,
           customItems: _scheduledService != null ? itemsToBook : null,
           date: dateFormatted,
           slot: selectedSlot,
@@ -374,8 +396,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     if (result.error != null) {
       AppToast.show(context, result.error!, type: AppToastType.error);
     } else if (result.booking != null) {
+      _bookingKey = null;
       AnalyticsManager.instance.track(AnalyticsEvents.bookingSubmitted, {'payment_method': _paymentMethod});
-      if (_paymentMethod == 'ONLINE' && !_isMason) {
+      // Electrician / Plumbing: the server always takes a confirmation payment online, whatever was picked here, and
+      // keeps the booking unconfirmed until it is paid - so go to the payment page instead of the success screen.
+      if ((_paymentMethod == 'ONLINE' || result.booking!.needsConfirmationPayment) && !_isMason) {
         // Pay Online: take the (test) payment now. The booking only shows
         // its success screen once the payment goes through.
         AppToast.show(context, 'Almost done - complete your payment to confirm.');
@@ -1098,6 +1123,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final selectedSlot = ref.watch(selectedTimeSlotProvider);
     final selectedAddress = ref.watch(selectedAddressProvider);
     final s = _scheduledService;
+    // What the confirmation charge takes now (never more than the total, same as the server).
+    final Decimal confirmNow = _confirmationCharge < grandTotal ? _confirmationCharge : grandTotal;
 
     final Decimal listTotal = (s != null && s.hasDiscount)
         ? s.price * Decimal.fromInt(_serviceQuantity)
@@ -1459,6 +1486,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   style: TextStyle(
                       fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.navy)),
               const SizedBox(height: 12),
+              if (!_confirmationFlow)
               _paymentTile(
                 label: 'Pay after Service',
                 subtitle: 'Cash / UPI on completion',
@@ -1467,8 +1495,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 onTap: () => setState(() => _paymentMethod = 'COD'),
               ),
               _paymentTile(
-                label: 'Pay Online',
-                subtitle: 'UPI / Card / Wallet',
+                label: _confirmationFlow ? 'Pay confirmation charge online' : 'Pay Online',
+                subtitle: _confirmationFlow
+                    ? 'UPI / Card / Wallet - the rest is paid after the service'
+                    : 'UPI / Card / Wallet',
                 icon: Icons.credit_card_rounded,
                 selected: _paymentMethod == 'ONLINE',
                 onTap: () => setState(() => _paymentMethod = 'ONLINE'),
@@ -1511,6 +1541,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               _kv('Taxes (GST)', '₹$taxes'),
               const Divider(height: 22, color: AppColors.border),
               _kv('Total Amount', '₹$grandTotal', bold: true),
+              if (_confirmationFlow && confirmNow > Decimal.zero) ...[
+                const SizedBox(height: 6),
+                _kv('Pay now to confirm', '₹$confirmNow', bold: true),
+                _kv('Pay after service', '₹${grandTotal - confirmNow}'),
+              ],
             ],
           ),
         ),
@@ -1529,9 +1564,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  _paymentMethod == 'COD'
-                      ? "You won't be charged now. Pay after service completion."
-                      : 'Your payment is processed securely online.',
+                  _confirmationFlow && confirmNow > Decimal.zero
+                      ? 'Pay ₹$confirmNow now to confirm your booking. It is taken off your total; the remaining '
+                          '₹${grandTotal - confirmNow} is paid after the service.'
+                      : _paymentMethod == 'COD'
+                          ? "You won't be charged now. Pay after service completion."
+                          : 'Your payment is processed securely online.',
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w600, color: _mintText),
                 ),
@@ -1564,11 +1602,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final Decimal subtotal = _isMason ? _masonFee(selectedAddress) : plainSubtotal;
 
     // Services are priced exactly like the web app / backend — see ServiceFare.
+    final pricing = ref.watch(pricingConfigProvider);
+    _confirmationFlow = !_isMason && pricing.isConfirmationCategory(_bookingCategorySlug(cartItems));
+    _confirmationCharge = pricing.confirmationCharge ?? Decimal.zero;
+    // The server takes these bookings online only; never leave "Pay after service" selected for them.
+    if (_confirmationFlow) _paymentMethod = 'ONLINE';
     final displayFare = ServiceFare.fromLines(
       (hasScheduledService
               ? [CartItem(service: _scheduledService!, quantity: _serviceQuantity)]
               : cartItems)
           .map((i) => (service: i.service, lineTotal: i.totalPrice)),
+      flatPlatformFee: _confirmationFlow ? pricing.confirmationPlatformFee : null,
     );
     final bool isMason = _isMason;
     final Decimal masonFee = isMason ? _masonFee(selectedAddress) : Decimal.zero;

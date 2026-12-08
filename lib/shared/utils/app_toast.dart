@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/errors/friendly_message.dart';
 import '../theme/app_colors.dart';
 import '../widgets/motion.dart';
+import '../../core/utils/app_logger.dart';
 
 /// Visual style for [AppToast.show] — picks the accent color and default
 /// icon for the popup.
@@ -130,7 +131,9 @@ class AppToast {
       onAction: () {
         try {
           GoRouter.of(context).push('/cart');
-        } catch (_) {}
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'app_toast:133 $e'); // best-effort; logged in debug builds only
+        }
       },
     );
   }
