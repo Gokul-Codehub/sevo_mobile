@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../domain/booking_models.dart';
 import '../../domain/booking_providers.dart';
+import '../../../auth/domain/auth_notifier.dart' show currentUserProvider;
 import '../../../../shared/utils/app_toast.dart';
 
 /// The "Active Quote" card on a booking detail screen — shown when a
@@ -31,6 +32,9 @@ class ActiveQuoteCard extends ConsumerWidget {
 
     final decisionState = ref.watch(quoteDecisionControllerProvider);
     final isDeciding = decisionState.isLoading;
+    // Electrician / Plumbing: a two-part estimate (materials paid directly to the technician + extra service work
+    // added to the online bill), exactly as the website shows it.
+    final pe = _isTwoPartEstimate(quote);
 
     return Card(
       shape: RoundedRectangleBorder(
@@ -65,7 +69,11 @@ class ActiveQuoteCard extends ConsumerWidget {
               ),
             ],
             const SizedBox(height: 12),
-            if (quote.items.isNotEmpty) ...[
+            if (pe) ...[
+              _TwoPartEstimate(quote: quote),
+              const SizedBox(height: 8),
+            ],
+            if (quote.items.isNotEmpty && !pe) ...[
               ...quote.items.map(
                 (item) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -95,13 +103,13 @@ class ActiveQuoteCard extends ConsumerWidget {
                 color: AppColors.navy,
                 text: 'This is a scope approval. Approve the work and your technician will send the priced quotation next.',
               ),
-            if (!quote.isWithoutPrice && quote.subtotal != null) _AmountRow(label: 'Subtotal', amount: quote.subtotal!),
-            if (quote.discountAmount != null && quote.discountAmount! > Decimal.zero)
+            if (!pe && !quote.isWithoutPrice && quote.subtotal != null) _AmountRow(label: 'Subtotal', amount: quote.subtotal!),
+            if (!pe && quote.discountAmount != null && quote.discountAmount! > Decimal.zero)
               _AmountRow(label: 'Discount', amount: quote.discountAmount!, isNegative: true),
-            if (quote.taxAmount != null) _AmountRow(label: 'Tax', amount: quote.taxAmount!),
-            if (quote.inspectionFee != null && quote.inspectionFee! > Decimal.zero)
+            if (!pe && quote.taxAmount != null) _AmountRow(label: 'Tax', amount: quote.taxAmount!),
+            if (!pe && quote.inspectionFee != null && quote.inspectionFee! > Decimal.zero)
               _AmountRow(label: 'Inspection fee adjustment', amount: quote.inspectionFee!, isNegative: true),
-            if (!quote.isWithoutPrice) ...[
+            if (!pe && !quote.isWithoutPrice) ...[
             const Divider(height: 20),
             _AmountRow(
               label: quote.netPayable != null ? 'Net Payable' : 'Total',
@@ -174,6 +182,17 @@ class ActiveQuoteCard extends ConsumerWidget {
                 color: AppColors.primary,
                 text: 'Quotation accepted. Creating your service booking...',
               ),
+            ] else if (quote.isAccepted && pe) ...[
+              const SizedBox(height: 12),
+              _InfoBanner(
+                icon: Icons.check_circle_outline_rounded,
+                color: AppColors.success,
+                text: [
+                  if (quote.hasMaterials) 'Materials approved - pay the technician for them directly.',
+                  if (quote.hasService) 'Extra service work approved - it is added to your final bill, paid after the service.',
+                ].join(' '),
+              ),
+              if (quote.materialReceipt case final r?) _MaterialReceiptCard(booking: booking, quote: quote, receipt: r),
             ] else if (quote.isAccepted) ...[
               const SizedBox(height: 12),
               const _InfoBanner(
@@ -202,7 +221,11 @@ class ActiveQuoteCard extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton(
-                      onPressed: isDeciding ? null : () => _acceptFlow(context, ref, quote, confirmationFlow: booking.needsConfirmationPayment),
+                      onPressed: isDeciding
+                          ? null
+                          : () => pe
+                              ? _acceptTwoPartFlow(context, ref, quote)
+                              : _acceptFlow(context, ref, quote, confirmationFlow: booking.needsConfirmationPayment),
                       child: isDeciding
                           ? const SizedBox(
                               width: 16,
@@ -219,6 +242,70 @@ class ActiveQuoteCard extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  bool _isTwoPartEstimate(QuoteSummary q) =>
+      !q.isWithoutPrice && (q.isPeConfirmation || (booking.needsConfirmationPayment && (q.hasMaterials || q.hasService)));
+
+  /// Electrician / Plumbing: each part is approved on its own, and the customer acknowledges that materials are paid
+  /// directly to the technician (the server refuses approval without these, same as the website).
+  Future<void> _acceptTwoPartFlow(BuildContext context, WidgetRef ref, QuoteSummary quote) async {
+    var matOk = false, matAck = false, svcOk = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
+        final ready = (!quote.hasMaterials || (matOk && matAck)) && (!quote.hasService || svcOk);
+        Widget tick(bool v, ValueChanged<bool> on, String text, {bool bold = true}) => CheckboxListTile(
+              value: v,
+              onChanged: (x) => setLocal(() => on(x ?? false)),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+              title: Text(text, style: TextStyle(fontSize: 12, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+            );
+        return AlertDialog(
+          title: const Text('Approve the estimate?'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text(
+                'Customer authorization is required before the technician buys new parts or starts additional work.',
+                style: TextStyle(fontSize: 12, height: 1.35, color: Color(0xFF92400E)),
+              ),
+              const SizedBox(height: 6),
+              if (quote.hasMaterials) ...[
+                tick(matOk, (x) => matOk = x,
+                    'Approve materials${quote.materialsTotal != null ? ' (₹${quote.materialsTotal})' : ''} - the technician buys them'),
+                tick(matAck, (x) => matAck = x,
+                    'I will pay the technician directly for these materials. They are not part of the app payment.',
+                    bold: false),
+              ],
+              if (quote.hasService)
+                tick(svcOk, (x) => svcOk = x,
+                    'Approve extra service work${quote.serviceTotal != null ? ' (₹${quote.serviceTotal})' : ''} - added to my final bill, paid after the service'),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: ready ? () => Navigator.pop(ctx, true) : null, child: const Text('Approve')),
+          ],
+        );
+      }),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final token = quote.decisionToken;
+    if (token == null) return;
+    final error = await ref.read(quoteDecisionControllerProvider.notifier).decide(
+          decisionToken: token,
+          decision: 'CUSTOMER_ACCEPTED',
+          parentBookingId: booking.id,
+          termsAcknowledged: true,
+          materialsApproved: quote.hasMaterials ? matOk : null,
+          acknowledgedDirectMaterial: quote.hasMaterials ? matAck : null,
+          serviceApproved: quote.hasService ? svcOk : null,
+          signature: ref.read(currentUserProvider)?.name,
+        );
+    if (!context.mounted) return;
+    AppToast.show(context, error ?? 'Estimate approved.', type: error != null ? AppToastType.error : AppToastType.success);
   }
 
   Future<void> _acceptFlow(BuildContext context, WidgetRef ref, QuoteSummary quote, {bool confirmationFlow = false}) async {
@@ -661,4 +748,154 @@ QuoteSummary? _previousVersion(QuoteSummary q, List<QuoteSummary> history) {
     if (v == null || (h.quoteVersion != null && h.quoteVersion! < v)) return h;
   }
   return null;
+}
+
+/// The two parts of an Electrician / Plumbing estimate, side by side with who pays for what.
+class _TwoPartEstimate extends StatelessWidget {
+  const _TwoPartEstimate({required this.quote});
+
+  final QuoteSummary quote;
+
+  @override
+  Widget build(BuildContext context) {
+    final materials = quote.items.where((i) => i.isMaterial).toList();
+    final service = quote.items.where((i) => !i.isMaterial).toList();
+    Widget lines(List<QuoteLineItem> items) => Column(
+          children: [
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Text('${item.description}${item.quantity != 1 ? " × ${item.quantity}" : ""}',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
+                  ),
+                  Text(item.amount != null ? '₹${item.amount}' : '—',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+          ],
+        );
+    Widget part({
+      required String title,
+      required String note,
+      required Color color,
+      required List<QuoteLineItem> items,
+      required Decimal? total,
+      required String status,
+    }) =>
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(title, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: color))),
+              if (status.isNotEmpty)
+                Text(status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+            ]),
+            const SizedBox(height: 2),
+            Text(note, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.3)),
+            if (items.isNotEmpty) ...[const SizedBox(height: 6), lines(items)],
+            if (total != null) ...[
+              const Divider(height: 14),
+              _AmountRow(label: 'Total', amount: total, emphasize: true),
+            ],
+          ]),
+        );
+    return Column(children: [
+      if (quote.hasMaterials)
+        part(
+          title: 'Spare parts & materials',
+          note: 'The technician buys these after you approve. Pay the technician directly - not part of the app payment.',
+          color: const Color(0xFFB45309),
+          items: materials,
+          total: quote.materialsTotal,
+          status: quote.directMaterialCollected || (quote.materialReceipt?.acknowledged ?? false)
+              ? 'Paid directly ✓'
+              : (quote.materialsApproved ? 'Approved ✓' : ''),
+        ),
+      if (quote.hasService)
+        part(
+          title: 'Extra service work',
+          note: 'Added to your final bill and paid online after the service is completed.',
+          color: AppColors.primary,
+          items: service,
+          total: quote.serviceTotal,
+          status: quote.serviceApproved ? 'Approved ✓' : '',
+        ),
+    ]);
+  }
+}
+
+/// The technician's receipt for materials the customer paid them directly; the customer confirms it here.
+class _MaterialReceiptCard extends ConsumerStatefulWidget {
+  const _MaterialReceiptCard({required this.booking, required this.quote, required this.receipt});
+
+  final Booking booking;
+  final QuoteSummary quote;
+  final DirectMaterialReceipt receipt;
+
+  @override
+  ConsumerState<_MaterialReceiptCard> createState() => _MaterialReceiptCardState();
+}
+
+class _MaterialReceiptCardState extends ConsumerState<_MaterialReceiptCard> {
+  bool _busy = false;
+
+  Future<void> _confirm() async {
+    final token = widget.quote.decisionToken;
+    if (token == null) return;
+    setState(() => _busy = true);
+    final error = await ref.read(quoteDecisionControllerProvider.notifier).acknowledgeMaterialReceipt(
+          decisionToken: token,
+          receiptId: widget.receipt.id,
+          parentBookingId: widget.booking.id,
+        );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    AppToast.show(context, error ?? 'Thanks - material payment confirmed.',
+        type: error != null ? AppToastType.error : AppToastType.success);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.receipt;
+    final amount = r.total != null ? '₹${r.total}' : '';
+    final how = r.paymentMethod.isNotEmpty ? ' (${r.paymentMethod.toLowerCase()})' : '';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFFCD34D)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Material receipt ${r.receiptNumber}'.trim(),
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF92400E))),
+        const SizedBox(height: 2),
+        Text('$amount paid directly to the technician$how. Not part of your app payment.',
+            style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.3)),
+        const SizedBox(height: 8),
+        if (r.acknowledged)
+          const Text('✓ You confirmed this payment',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.success))
+        else
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: _busy ? null : _confirm,
+              child: Text(_busy ? 'Confirming...' : 'I paid the technician - confirm'),
+            ),
+          ),
+      ]),
+    );
+  }
 }

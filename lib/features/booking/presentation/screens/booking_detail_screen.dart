@@ -30,6 +30,8 @@ import '../../../logistics/presentation/widgets/slot_picker_widget.dart' show Sl
 import '../../data/booking_repository.dart';
 import '../../domain/booking_models.dart';
 import '../../domain/booking_providers.dart';
+import '../../../addresses/domain/address_models.dart' show Address;
+import '../../../addresses/domain/address_notifier.dart' show addressListProvider;
 import '../widgets/active_quote_card.dart';
 import '../widgets/mason_quote_payment_card.dart';
 import '../../domain/mason_rules.dart' show bookingAmountLabel;
@@ -124,6 +126,7 @@ class BookingDetailScreen extends ConsumerWidget {
     final created = booking.createdAt;
     final note = (booking.specialInstructions ?? '').trim();
     final cancelReason = (booking.cancellationReason ?? '').trim();
+    final addressType = _bookingAddressType(ref, booking.address);
 
     return RefreshIndicator(
       onRefresh: () => RefreshRunner.run(context, [() => ref.refresh(bookingDetailProvider(booking.id).future)]),
@@ -230,12 +233,11 @@ class BookingDetailScreen extends ConsumerWidget {
                 _BillRow(label: 'Scheduled Date', amount: formatDateString(booking.scheduledDate)),
                 _BillRow(label: 'Time Slot', amount: booking.scheduledTimeSlot),
                 if (booking.address != null) ...[
-                  _BillRow(
-                    label: 'Address Type',
-                    amount: booking.address!.addressType.isEmpty
-                        ? '-'
-                        : '${booking.address!.addressType[0].toUpperCase()}${booking.address!.addressType.substring(1)}',
-                  ),
+                  if (addressType != null)
+                    _BillRow(
+                      label: 'Address Type',
+                      amount: '${addressType[0].toUpperCase()}${addressType.substring(1)}',
+                    ),
                   _BillRow(
                     label: _isLogisticsBooking(booking) ? 'Pickup Address' : 'Service Address',
                     amount: booking.address!.formattedAddress,
@@ -275,9 +277,21 @@ class BookingDetailScreen extends ConsumerWidget {
                 // customer wrote, so it is not shown back to them.
                 if (note.isNotEmpty && !(booking.isGroceryBooking && note.toLowerCase().contains('quick commerce')))
                   _BillRow(label: 'Special Instructions', amount: note, multiline: true),
+                if (booking.isCancelled && booking.cancelledByLabel != null)
+                  _BillRow(
+                    label: booking.status == 'rejected' ? 'Declined' : 'Cancelled',
+                    amount: booking.cancelledByLabel!,
+                    multiline: true,
+                  ),
                 if (cancelReason.isNotEmpty)
                   _BillRow(
-                      label: 'Cancellation Reason', amount: cancelReason, multiline: true),
+                      label: 'Cancellation Reason', amount: cancelReason, multiline: true)
+                else if (booking.cancelledByOthers)
+                  const _BillRow(
+                    label: 'Cancellation Reason',
+                    amount: 'No reason was given. Please contact support if you need help.',
+                    multiline: true,
+                  ),
                 const _BdDivider(),
                 Text(
                   booking.isGroceryBooking ? 'ITEMS' : 'SERVICES',
@@ -332,6 +346,12 @@ class BookingDetailScreen extends ConsumerWidget {
                 // live quotation attached (see ActiveQuoteCard's doc
                 // comment) — shows nothing when booking.quote is null, so
                 // this is a no-op for every ordinary fixed-price booking.
+          // The technician asked for additional work / replacement parts during the visit.
+          if (booking.activeExtension case final ext?
+              when !booking.isCancelled && ext.token.isNotEmpty && (ext.awaitingCustomer || ext.underReview)) ...[
+            _ExtraWorkBanner(extension: ext),
+            const SizedBox(height: 14),
+          ],
           if (booking.hasActiveQuote) ...[
                   ActiveQuoteCard(booking: booking),
                   const SizedBox(height: 16),
@@ -1067,6 +1087,80 @@ class BookingDetailScreen extends ConsumerWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// The type (Home / Work / ...) of the address a booking was made for. The server keeps a service booking's address
+/// as plain text, so the type is found by matching it with the customer's saved addresses. Null when it is not one
+/// of them - then no type is shown rather than a guessed one.
+String? _bookingAddressType(WidgetRef ref, Address? address) {
+  if (address == null) return null;
+  if (address.addressType.trim().isNotEmpty) return address.addressType.trim();
+  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  final target = norm(address.addressLine1);
+  if (target.isEmpty) return null;
+  final saved = ref.watch(addressListProvider).valueOrNull ?? const <Address>[];
+  for (final a in saved) {
+    final full = norm(a.formattedAddress);
+    if (full.isNotEmpty && (full == target || target.startsWith(full))) {
+      final t = a.addressType.trim();
+      return t.isEmpty ? null : t;
+    }
+  }
+  return null;
+}
+
+/// "Your technician asked for additional work" - opens the approve / decline page once our team has reviewed it.
+class _ExtraWorkBanner extends StatelessWidget {
+  const _ExtraWorkBanner({required this.extension});
+
+  final WorkExtensionSummary extension;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = extension;
+    final amount = ext.amount != null && ext.amount! > Decimal.zero ? ' (₹${ext.amount})' : '';
+    final actionable = ext.awaitingCustomer;
+    return Material(
+      color: const Color(0xFFFFF7E6),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: actionable ? () => context.push('/work-extension/${ext.token}') : null,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.build_circle_outlined, color: Color(0xFF9A6700)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      actionable ? 'Additional work needs your approval$amount' : 'Additional work requested$amount',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Color(0xFF7A5200)),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      [
+                        if (ext.reason.isNotEmpty) ext.reason,
+                        actionable
+                            ? 'If you approve, it is added to your final bill.'
+                            : 'Our team is reviewing your technician\'s request. We\'ll ask you to approve it shortly.',
+                      ].join(' '),
+                      style: const TextStyle(fontSize: 12, height: 1.35, color: Color(0xFF7A5200)),
+                    ),
+                  ],
+                ),
+              ),
+              if (actionable) const Icon(Icons.chevron_right_rounded, color: Color(0xFF9A6700)),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -20,6 +20,10 @@ import 'cart_notifier.dart';
 /// My Bookings and never announced as "Booking Cancelled".
 final withdrawnBookingIdsProvider = StateProvider<Set<int>>((ref) => <int>{});
 
+/// An online-paid booking made from the cart: the cart is kept until its payment succeeds (PaymentScreen clears it
+/// then), so a customer who goes back from the payment page still finds their booking summary intact.
+final cartClearOnPaymentProvider = StateProvider<int?>((ref) => null);
+
 /// The reason text sent when an unpaid online booking is withdrawn.
 const String kOnlinePaymentWithdrawnReason = 'Online payment not completed';
 
@@ -236,9 +240,14 @@ class BookingActionController extends Notifier<AsyncValue<Booking?>> {
       case Success(:final data):
         if (_heldClaim != null) ref.read(capacityClaimProvider.notifier).state = null;
         state = AsyncValue.data(data);
-        // Clear grocery cart only if booking was created from grocery cart items
+        // Clear grocery cart only if booking was created from grocery cart items. A booking that still has to be
+        // paid online keeps the cart until the payment goes through (see cartClearOnPaymentProvider).
         if (customItems == null) {
-          ref.read(cartProvider.notifier).clearCart();
+          if (paymentMethod.toUpperCase() == 'ONLINE' || data.needsConfirmationPayment) {
+            ref.read(cartClearOnPaymentProvider.notifier).state = data.id;
+          } else {
+            ref.read(cartProvider.notifier).clearCart();
+          }
         }
         // Invalidate bookings lists
         ref.invalidate(myBookingsProvider);
@@ -341,9 +350,23 @@ class QuoteDecisionController extends Notifier<AsyncValue<void>> {
     String? reasonNotes,
     bool termsAcknowledged = false,
     String? reasonCode,
+    bool? materialsApproved,
+    bool? serviceApproved,
+    bool? acknowledgedDirectMaterial,
+    String? signature,
   }) async {
     state = const AsyncValue.loading();
-    final result = await _repo.decide(decisionToken, decision, reasonNotes: reasonNotes, termsAcknowledged: termsAcknowledged, reasonCode: reasonCode);
+    final result = await _repo.decide(
+      decisionToken,
+      decision,
+      reasonNotes: reasonNotes,
+      termsAcknowledged: termsAcknowledged,
+      reasonCode: reasonCode,
+      materialsApproved: materialsApproved,
+      serviceApproved: serviceApproved,
+      acknowledgedDirectMaterial: acknowledgedDirectMaterial,
+      signature: signature,
+    );
     ref.invalidate(bookingDetailProvider(parentBookingId));
     ref.invalidate(myBookingsProvider);
     switch (result) {
@@ -355,6 +378,21 @@ class QuoteDecisionController extends Notifier<AsyncValue<void>> {
         return error.message;
     }
   }
+
+  /// Confirms the customer paid the technician directly for the approved materials. Returns an error message, or null.
+  Future<String?> acknowledgeMaterialReceipt({
+    required String decisionToken,
+    required int receiptId,
+    required int parentBookingId,
+  }) async {
+    final result = await ref.read(quoteRepositoryProvider).acknowledgeMaterialReceipt(decisionToken, receiptId);
+    ref.invalidate(bookingDetailProvider(parentBookingId));
+    return switch (result) {
+      Success() => null,
+      Failure(:final error) => error.message,
+    };
+  }
+
 }
 
 final quoteDecisionControllerProvider =

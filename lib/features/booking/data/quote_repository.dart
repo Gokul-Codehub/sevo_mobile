@@ -61,12 +61,21 @@ class QuoteRepository {
     String? reasonNotes,
     bool termsAcknowledged = false,
     String? reasonCode,
+    // Electrician / Plumbing two-part estimate: the server requires each part to be approved explicitly.
+    bool? materialsApproved,
+    bool? serviceApproved,
+    bool? acknowledgedDirectMaterial,
+    String? signature,
   }) async {
     try {
       final response = await api.post(
         '/workforce/quotes/decision/$token/',
         data: {
           'action': decision,
+          if (materialsApproved != null) 'materials_approved': materialsApproved,
+          if (serviceApproved != null) 'service_approved': serviceApproved,
+          if (acknowledgedDirectMaterial != null) 'acknowledged_direct_material': acknowledgedDirectMaterial,
+          if (signature != null && signature.trim().isNotEmpty) 'customer_approval_signature': signature.trim(),
           if (reasonNotes != null && reasonNotes.trim().isNotEmpty) 'reason_notes': reasonNotes.trim(),
           // Decline reasons are stored as a code (TOO_EXPENSIVE, DELAYED_TIMELINE ...) so the team's analytics group them.
           if (reasonCode != null && reasonCode.isNotEmpty) 'reason_code': reasonCode,
@@ -83,6 +92,20 @@ class QuoteRepository {
         final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
         return (map['message'] ?? 'Done.').toString();
       });
+    } on Exception catch (e) {
+      return Failure(_toError(e));
+    }
+  }
+
+  /// The customer confirms they paid the technician directly for the approved materials (Estimate A).
+  /// `POST /api/booking/quote/<token>/material-receipt/<id>/acknowledge/`
+  Future<Result<bool>> acknowledgeMaterialReceipt(String token, int receiptId) async {
+    try {
+      final response = await api.post(
+        '/booking/quote/$token/material-receipt/$receiptId/acknowledge/',
+        data: {'note': 'Customer acknowledged direct material payment in the app.'},
+      );
+      return ResponseNormalizer.extract(response, (_) => true);
     } on Exception catch (e) {
       return Failure(_toError(e));
     }

@@ -154,10 +154,22 @@ class TechnicianInfo extends Equatable {
   final String? vehicleNumber;
   final String? vehicleType;
 
+  /// Null when the server has not named anyone yet (blank name, or its generic placeholder labels).
+  static TechnicianInfo? tryParse(Map<String, dynamic> json) {
+    final raw = '${json['name'] ?? json['full_name'] ?? ''}'.trim();
+    final lower = raw.toLowerCase();
+    if (raw.isEmpty || lower == 'null' || lower == 'service partner' || lower == 'assigned service professional') {
+      return null;
+    }
+    return TechnicianInfo.fromJson(json);
+  }
+
   factory TechnicianInfo.fromJson(Map<String, dynamic> json) {
+    final named = '${json['name'] ?? ''}'.trim();
+    final fullName = '${json['full_name'] ?? ''}'.trim();
     return TechnicianInfo(
       id: parseInt(json['id']),
-      name: (json['name'] ?? json['full_name'] ?? 'Assigned Professional').toString(),
+      name: named.isNotEmpty ? named : (fullName.isNotEmpty ? fullName : 'Assigned Professional'),
       phone: json['phone']?.toString() ?? json['phone_number']?.toString(),
       profilePictureUrl: ImageUrlHelper.resolve(
         json['profile_picture']?.toString() ?? json['avatar']?.toString(),
@@ -218,10 +230,16 @@ class QuoteLineItem extends Equatable {
     this.quantity = 1,
     this.rate,
     this.amount,
+    this.section,
   });
 
   final String description;
   final String? category;
+
+  /// MATERIAL (spare parts, paid directly to the technician) or LABOUR / SERVICE (paid online), upper-cased.
+  final String? section;
+
+  bool get isMaterial => section == 'MATERIAL';
   final num quantity;
   final Decimal? rate;
   final Decimal? amount;
@@ -237,12 +255,13 @@ class QuoteLineItem extends Equatable {
       category: json['category']?.toString() ?? json['categoryName']?.toString(),
       quantity: num.tryParse(json['quantity']?.toString() ?? '') ?? 1,
       rate: parseMoneyOrNull(json['rate'] ?? json['final_rate'] ?? json['unit_price']),
-      amount: parseMoneyOrNull(json['amount'] ?? json['total'] ?? json['price']),
+      amount: parseMoneyOrNull(json['amount'] ?? json['total'] ?? json['line_total'] ?? json['total_amount'] ?? json['price']),
+      section: (json['section'] ?? '').toString().trim().isEmpty ? null : json['section'].toString().trim().toUpperCase(),
     );
   }
 
   @override
-  List<Object?> get props => [description, category, quantity, rate, amount];
+  List<Object?> get props => [description, category, quantity, rate, amount, section];
 }
 
 /// A quotation attached to an ESTIMATION/inspection booking — Painting,
@@ -292,7 +311,33 @@ class QuoteSummary extends Equatable {
     this.workEndDate,
     this.workEndTime,
     this.pendingAdminApproval = false,
+    this.isPeConfirmation = false,
+    this.hasMaterials = false,
+    this.hasService = false,
+    this.materialsTotal,
+    this.serviceTotal,
+    this.materialsApproved = false,
+    this.serviceApproved = false,
+    this.materialsAcknowledged = false,
+    this.directMaterialCollected = false,
+    this.materialReceipt,
   });
+
+  // ── Electrician / Plumbing estimate (two parts, the same as the website's "dual estimate" work sheet) ──
+  /// Estimate A = spare parts / materials: approved here, bought by the technician and PAID DIRECTLY to them on site.
+  /// Never part of the app's online bill. Estimate B = additional service work: added to the final online bill.
+  final bool isPeConfirmation;
+  final bool hasMaterials;
+  final bool hasService;
+  final Decimal? materialsTotal;
+  final Decimal? serviceTotal;
+  final bool materialsApproved;
+  final bool serviceApproved;
+  final bool materialsAcknowledged;
+  final bool directMaterialCollected;
+
+  /// The technician's receipt for the materials the customer paid them directly (to acknowledge in the app).
+  final DirectMaterialReceipt? materialReceipt;
 
   /// Quotations of Rs 5,000 or more (or with auto-approval switched off) must be approved by our team before the
   /// customer can respond (`pending_admin_approval` / status PENDING_ADMIN_APPROVAL).
@@ -419,6 +464,21 @@ class QuoteSummary extends Equatable {
       declineReason: json['decline_reason']?.toString(),
       customerNotes: json['customer_notes']?.toString(),
       items: items,
+      isPeConfirmation: _truthy(json['is_plumbing_electrician_confirmation']),
+      hasMaterials: _truthy(json['has_materials']) ||
+          (json['has_materials'] == null && items.any((i) => i.section == 'MATERIAL')),
+      hasService: _truthy(json['has_service']) ||
+          (json['has_service'] == null &&
+              items.any((i) => const {'LABOUR', 'LABOR', 'SERVICE'}.contains(i.section))),
+      materialsTotal: parseMoneyOrNull(json['materials_total']),
+      serviceTotal: parseMoneyOrNull(json['service_total']),
+      materialsApproved: _truthy(json['materials_approved']),
+      serviceApproved: _truthy(json['service_approved']),
+      materialsAcknowledged: _truthy(json['customer_acknowledged_direct_material']),
+      directMaterialCollected: _truthy(json['direct_material_collected']),
+      materialReceipt: json['direct_material_receipt'] is Map
+          ? DirectMaterialReceipt.fromJson(Map<String, dynamic>.from(json['direct_material_receipt'] as Map))
+          : null,
     );
   }
 
@@ -446,7 +506,88 @@ class QuoteSummary extends Equatable {
         workEndDate,
         workEndTime,
         pendingAdminApproval,
+        isPeConfirmation,
+        hasMaterials,
+        hasService,
+        materialsTotal,
+        serviceTotal,
+        materialsApproved,
+        serviceApproved,
+        materialsAcknowledged,
+        directMaterialCollected,
+        materialReceipt,
       ];
+}
+
+/// Additional work (or replacement parts) the technician asked for during the visit. The customer approves or declines
+/// it on the work-extension page; approved work is added to the booking's final bill by the server.
+class WorkExtensionSummary extends Equatable {
+  const WorkExtensionSummary({
+    required this.token,
+    this.status = '',
+    this.statusDisplay = '',
+    this.reason = '',
+    this.estimate,
+    this.approvedAmount,
+  });
+
+  final String token;
+  final String status;
+  final String statusDisplay;
+  final String reason;
+  final Decimal? estimate;
+  final Decimal? approvedAmount;
+
+  /// Our team has approved the request; the customer can now accept or decline it.
+  bool get awaitingCustomer => status.toLowerCase() == 'admin_approved';
+
+  /// Our team is still reviewing the technician's request.
+  bool get underReview => status.toLowerCase() == 'pending_admin_review';
+
+  /// What the customer is asked to approve: the amount our team approved, else the technician's estimate.
+  Decimal? get amount =>
+      (approvedAmount != null && approvedAmount! > Decimal.zero) ? approvedAmount : estimate;
+
+  factory WorkExtensionSummary.fromJson(Map<String, dynamic> json) => WorkExtensionSummary(
+        token: (json['decision_token'] ?? '').toString(),
+        status: (json['status'] ?? '').toString(),
+        statusDisplay: (json['status_display'] ?? '').toString(),
+        reason: (json['reason'] ?? '').toString(),
+        estimate: parseMoneyOrNull(json['technician_estimate']),
+        approvedAmount: parseMoneyOrNull(json['admin_approved_amount']),
+      );
+
+  @override
+  List<Object?> get props => [token, status, statusDisplay, reason, estimate, approvedAmount];
+}
+
+/// Receipt the technician records for materials the customer paid them directly (Estimate A). The customer confirms it
+/// from the app; it is never part of the online payment.
+class DirectMaterialReceipt extends Equatable {
+  const DirectMaterialReceipt({
+    required this.id,
+    this.receiptNumber = '',
+    this.total,
+    this.paymentMethod = '',
+    this.acknowledged = false,
+  });
+
+  final int id;
+  final String receiptNumber;
+  final Decimal? total;
+  final String paymentMethod;
+  final bool acknowledged;
+
+  factory DirectMaterialReceipt.fromJson(Map<String, dynamic> json) => DirectMaterialReceipt(
+        id: parseInt(json['id']),
+        receiptNumber: (json['receipt_number'] ?? '').toString(),
+        total: parseMoneyOrNull(json['material_total']),
+        paymentMethod: (json['payment_method'] ?? '').toString(),
+        acknowledged: json['customer_acknowledged'] == true || json['customer_acknowledged']?.toString() == 'true',
+      );
+
+  @override
+  List<Object?> get props => [id, receiptNumber, total, paymentMethod, acknowledged];
 }
 
 /// Full Booking / Service Request model driven by `available_actions`.
@@ -470,6 +611,8 @@ class Booking extends Equatable {
     this.specialInstructions,
     this.technician,
     this.cancellationReason,
+    this.cancelledByPersona,
+    this.activeExtension,
     this.createdAt,
     this.trackingIdentifier,
     this.requestKind,
@@ -676,6 +819,12 @@ class Booking extends Equatable {
   final String? specialInstructions;
   final TechnicianInfo? technician;
   final String? cancellationReason;
+
+  /// Who cancelled: `customer`, `admin` (SEVONIQ), `employee` (service partner / technician), or null (automatic).
+  final String? cancelledByPersona;
+
+  /// Additional work the technician asked for during the visit, still waiting for the customer (`active_extension`).
+  final WorkExtensionSummary? activeExtension;
   final DateTime? createdAt;
   final String? trackingIdentifier;
 
@@ -701,7 +850,12 @@ class Booking extends Equatable {
   bool get hasActiveQuote => quote != null;
 
   // Action helpers driven strictly by available_actions
-  bool get canCancel => availableActions.contains('cancel');
+  /// Cancel as the server allows it - and always for a booking still waiting for its online payment: it is not
+  /// placed yet, so the customer may withdraw it (the payment page does the same on "Leave").
+  bool get canCancel =>
+      availableActions.contains('cancel') ||
+      ((status == 'waiting_for_payment' || status == 'pending_payment') &&
+          paymentStatus.toLowerCase() != 'paid');
   bool get canReschedule => availableActions.contains('reschedule');
   bool get canPayAdvance => availableActions.contains('pay_advance');
   bool get canPayBalance => availableActions.contains('pay_balance');
@@ -758,6 +912,28 @@ class Booking extends Equatable {
   bool get isGroceryBooking =>
       items.isNotEmpty && items.every((i) => i.service.isGroceryFlow);
   bool get isCancelled => isBookingCancelled(status);
+
+  /// The booking was cancelled or declined by SEVONIQ or the service partner (not by the customer).
+  bool get cancelledByOthers =>
+      isCancelled &&
+      (cancelledByPersona == 'admin' ||
+          cancelledByPersona == 'employee' ||
+          (cancelledByPersona == null && status == 'rejected'));
+
+  /// "Cancelled by ..." line for a cancelled booking; null when it is not cancelled.
+  String? get cancelledByLabel {
+    if (!isCancelled) return null;
+    final declined = status == 'rejected';
+    switch (cancelledByPersona) {
+      case 'customer':
+        return 'You cancelled this booking';
+      case 'admin':
+        return declined ? 'Declined by SEVONIQ' : 'Cancelled by SEVONIQ';
+      case 'employee':
+        return isGroceryBooking ? 'Cancelled by the store' : 'Cancelled by the service partner';
+    }
+    return declined ? 'Declined by SEVONIQ' : 'Booking cancelled';
+  }
 
   factory Booking.fromJson(Map<String, dynamic> json) {
     // 1. Extract available_actions strictly according to Django DRF & Web reference
@@ -897,20 +1073,25 @@ class Booking extends Equatable {
       address: json['address'] is Map
           ? Address.fromJson(Map<String, dynamic>.from(json['address'] as Map))
           : (json['address'] != null && json['address'].toString().trim().isNotEmpty
+              // A service booking stores its address as one line of text, with no type: keep it as it is.
+              // (This used to add a made-up "delivery" type and a fixed "Hosur, Tamil Nadu - 635109", so every
+              // address read "..., Hosur, Tamil Nadu - 635109, Hosur, Tamil Nadu - 635109".)
               ? Address(
                   id: 0,
-                  addressType: 'delivery',
-                  addressLine1: json['address'].toString(),
-                  city: 'Hosur',
-                  state: 'Tamil Nadu',
-                  postalCode: '635109',
+                  addressType: '',
+                  addressLine1: json['address'].toString().trim(),
+                  city: '',
+                  state: '',
+                  postalCode: '',
                 )
               : null),
       scheduledDate: (json['scheduled_date'] ?? json['date'] ?? json['preferred_date'] ?? '').toString(),
       scheduledTimeSlot: (json['scheduled_time_slot'] ?? json['time_slot'] ?? json['preferred_time_slot'] ?? json['preferred_time'] ?? json['slot'] ?? '').toString(),
       specialInstructions: json['special_instructions']?.toString() ?? json['notes']?.toString() ?? json['description']?.toString(),
+      // The server sends a technician object as soon as a job is dispatched, with an EMPTY name until someone accepts
+      // it. A nameless technician is "not assigned yet": no card, no blank name next to a "T" avatar.
       technician: json['technician'] is Map
-          ? TechnicianInfo.fromJson(Map<String, dynamic>.from(json['technician'] as Map))
+          ? TechnicianInfo.tryParse(Map<String, dynamic>.from(json['technician'] as Map))
           : null,
       // The server now sends a clean, customer-friendly label (cancellation_reason_display) - the same wording the
       // website and the admin dashboards show - so prefer it over the raw code ("CHANGE_OF_PLANS", "[UNSERVICEABLE_SAFETY]...").
@@ -918,6 +1099,12 @@ class Booking extends Equatable {
               ? json['cancellation_reason_display']
               : json['cancellation_reason'])
           ?.toString(),
+      activeExtension: json['active_extension'] is Map
+          ? WorkExtensionSummary.fromJson(Map<String, dynamic>.from(json['active_extension'] as Map))
+          : null,
+      cancelledByPersona: (json['cancelled_by_persona'] ?? '').toString().trim().toLowerCase().isEmpty
+          ? null
+          : json['cancelled_by_persona'].toString().trim().toLowerCase(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
@@ -983,6 +1170,7 @@ class Booking extends Equatable {
         if (specialInstructions != null) 'special_instructions': specialInstructions,
         if (technician != null) 'technician': technician!.toJson(),
         if (cancellationReason != null) 'cancellation_reason': cancellationReason,
+        if (cancelledByPersona != null) 'cancelled_by_persona': cancelledByPersona,
         if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
         if (trackingIdentifier != null) 'tracking_identifier': trackingIdentifier,
         if (requestKind != null) 'request_kind': requestKind,
@@ -1016,6 +1204,7 @@ class Booking extends Equatable {
         specialInstructions,
         technician,
         cancellationReason,
+        cancelledByPersona,
         createdAt,
         trackingIdentifier,
         requestKind,
