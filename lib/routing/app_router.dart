@@ -530,7 +530,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.addAddress,
         name: 'add-address',
-        builder: (context, state) => const AddEditAddressScreen(),
+        // ?from=checkout: start from the location chosen when the app opened, and use the saved address for the
+        // booking straight away.
+        builder: (context, state) => AddEditAddressScreen(
+          fromCurrentLocation: state.uri.queryParameters['from'] == 'checkout',
+          startLat: double.tryParse(state.uri.queryParameters['lat'] ?? ''),
+          startLng: double.tryParse(state.uri.queryParameters['lng'] ?? ''),
+        ),
       ),
       GoRoute(
         path: AppRoutes.editAddress,

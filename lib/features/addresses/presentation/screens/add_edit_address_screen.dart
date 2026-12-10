@@ -25,9 +25,21 @@ class AddEditAddressScreen extends ConsumerStatefulWidget {
   const AddEditAddressScreen({
     super.key,
     this.initialAddress,
+    this.fromCurrentLocation = false,
+    this.startLat,
+    this.startLng,
   });
 
   final Address? initialAddress;
+
+  /// Where the pin starts for a new address (checkout passes the phone's current position).
+  final double? startLat;
+  final double? startLng;
+
+  /// Opened from checkout's "Use your current location": the pin starts exactly on the place the customer chose when
+  /// the app opened (not a fresh GPS read), the details are filled in from it, and the saved address is selected for
+  /// the booking.
+  final bool fromCurrentLocation;
 
   @override
   ConsumerState<AddEditAddressScreen> createState() =>
@@ -107,9 +119,20 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
         _currentLat = here.latitude!;
         _currentLng = here.longitude!;
       }
+      if (widget.startLat != null && widget.startLng != null) {
+        _currentLat = widget.startLat!;
+        _currentLng = widget.startLng!;
+      }
       _startLat = _currentLat;
       _startLng = _currentLng;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _autoDetectOnOpen());
+      if (widget.fromCurrentLocation && (widget.startLat != null || here.hasLocation)) {
+        final lat = _currentLat;
+        final lng = _currentLng;
+        if (widget.startLat == null && here.pincode.isNotEmpty) _pincodeController.text = here.pincode;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _reverseGeocodeAndFillFields(lat, lng));
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _autoDetectOnOpen());
+      }
     } else {
       _pinMoved = true;
     }
@@ -361,8 +384,19 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
       }
       AppToast.show(context, error, type: AppToastType.error);
     } else {
-      if (_isDefault || ref.read(selectedAddressProvider) == null) {
-        ref.read(selectedAddressProvider.notifier).state = newAddress;
+      if (widget.fromCurrentLocation || _isDefault || ref.read(selectedAddressProvider) == null) {
+        // Select the saved copy (it has the server's id), falling back to what was typed.
+        final saved = ref.read(addressListProvider).valueOrNull ?? const <Address>[];
+        Address chosen = newAddress;
+        for (final a in saved.reversed) {
+          if (a.addressLine1 == newAddress.addressLine1 &&
+              (a.latitude == null || (a.latitude! - _currentLat).abs() < 0.00005) &&
+              (a.longitude == null || (a.longitude! - _currentLng).abs() < 0.00005)) {
+            chosen = a;
+            break;
+          }
+        }
+        ref.read(selectedAddressProvider.notifier).state = chosen;
       }
       AppToast.show(context, 'Address saved successfully!', type: AppToastType.success);
       context.goBack();

@@ -54,6 +54,7 @@ class PaymentController extends Notifier<PaymentState> {
     required Booking booking,
     required Decimal amount,
     required String paymentType, // 'advance' | 'balance' | 'full'
+    bool payFull = false, // Electrician / Plumbing: the whole booking now instead of the confirmation charge
   }) async {
     _activeBookingId = booking.id;
     state = const PaymentProcessing(statusMessage: 'Preparing secure checkout...');
@@ -65,6 +66,7 @@ class PaymentController extends Notifier<PaymentState> {
       bookingId: booking.id,
       amount: amount,
       paymentType: paymentType,
+      payFull: payFull,
     );
 
     final PaymentOrder order;

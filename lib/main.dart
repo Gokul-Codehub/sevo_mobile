@@ -21,6 +21,7 @@ import 'core/foundation/crash_reporting.dart';
 import 'core/foundation/error_reporter.dart';
 import 'core/foundation/foundation_gate.dart';
 import 'core/foundation/in_app_messaging.dart';
+import 'core/push/launch_gate.dart';
 import 'core/push/push_manager.dart';
 import 'features/app_update/presentation/app_update_gate.dart';
 import 'features/booking/presentation/widgets/cart_zone_guard.dart';
@@ -94,6 +95,8 @@ void _installDiagnosticErrorHandlers() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Coming back after Android closed the app in the background is the same visit, not a new launch.
+  await LaunchGate.detectRestore();
   // First start after an update: clear cached copies of server data (never the login, cart or address).
   await UpdateCacheReset.runIfUpdated();
   // Release builds must not write auth/API traces to the device log.

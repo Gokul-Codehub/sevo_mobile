@@ -7,20 +7,21 @@ import 'package:go_router/go_router.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../booking/domain/booking_providers.dart';
+import '../../../booking/domain/cart_notifier.dart' show cartProvider;
 import '../../../../core/services/notification_service.dart';
 import '../../../notifications/domain/notification_providers.dart';
 import '../../domain/payment_controller.dart';
 import '../../domain/payment_models.dart';
+import '../../data/payment_repository.dart';
 import '../../../../core/navigation/safe_back.dart';
 import '../../../../shared/utils/app_toast.dart';
 
 /// Screen 16: Payment Options Screen
 /// Matches reference screen 16 with amount payable banner, selectable payment methods,
 /// Razorpay integration, 256-bit security seal, and sticky pay button.
-/// While the real payment gateway is not live, online payments run against
-/// the backend's TEST gateway. Set to false when the real gateway ships to
-/// remove the "test payment" notice.
-const bool kPaymentTestMode = true;
+/// The "test payment" notice is shown only when the server reports a TEST
+/// gateway (sandbox / mock / Razorpay `rzp_test_` key) - see
+/// [paymentTestModeProvider]. With the live Razorpay key it never shows.
 
 class PaymentScreen extends ConsumerStatefulWidget {
   const PaymentScreen({
@@ -63,6 +64,9 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   ];
 
   bool _leaving = false;
+
+  /// Electrician / Plumbing: pay the whole booking now instead of only the confirmation charge.
+  bool _payFull = false;
 
   /// Back / close from the payment page. Straight after checkout the booking
   /// only exists to take this payment, so leaving unpaid withdraws it: nothing
@@ -113,7 +117,13 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         .cancelBooking(widget.bookingId, kOnlinePaymentWithdrawnReason);
     if (!mounted) return;
     AppToast.show(context, 'Payment cancelled. Your booking was not placed.', type: AppToastType.info);
-    context.go('/');
+    // Back to the booking summary the customer came from (their cart is still there); Home only when there is
+    // no page to return to (e.g. opened from a link).
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/');
+    }
   }
 
   Color _accent = AppColors.navy;
@@ -127,6 +137,11 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     // Listen for payment events
     ref.listen(paymentControllerProvider, (previous, next) {
       if (next is PaymentSuccess) {
+        // The cart this booking was made from is emptied only now that it is paid.
+        if (ref.read(cartClearOnPaymentProvider) == widget.bookingId) {
+          ref.read(cartProvider.notifier).clearCart();
+          ref.read(cartClearOnPaymentProvider.notifier).state = null;
+        }
         // The booking is only announced once the payment has gone through.
         final svcTitle = bookingAsync.valueOrNull?.items.firstOrNull?.service.title;
         // Same title as the server inbox and BookingNotificationWatcher use,
@@ -223,13 +238,14 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     final amount = booking == null
         ? null
         : (confirmationDue
-            ? Decimal.parse(booking.confirmationCharge.toStringAsFixed(2))
+            ? (_payFull ? booking.totalAmount : Decimal.parse(booking.confirmationCharge.toStringAsFixed(2)))
             : widget.paymentType == 'advance'
             ? booking.advanceAmount
             : (widget.paymentType == 'balance'
                 ? booking.balanceAmount
                 : booking.totalAmount));
     final processing = paymentState is PaymentProcessing;
+    final testMode = ref.watch(paymentTestModeProvider).valueOrNull ?? false;
     // Electrician / Plumbing after the confirmation is paid: the server works out what is still due (service charge
     // only - materials are paid on site - minus what was paid). The booking total would be the wrong figure, so no
     // number is promised here; the payment window shows the exact amount.
@@ -403,8 +419,30 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
                 const SizedBox(height: 8),
 
+                // ── Electrician / Plumbing: confirmation charge now, or the whole booking now ──
+                if (confirmationDue) ...[
+                  const SizedBox(height: 8),
+                  _PayAmountChoice(
+                    title: 'Pay ₹${booking.confirmationCharge.toStringAsFixed(booking.confirmationCharge % 1 == 0 ? 0 : 2)} now',
+                    subtitle: 'Confirms the booking. Pay the rest (₹${booking.balanceAfterService.toStringAsFixed(2)}) after the service.',
+                    selected: !_payFull,
+                    accent: _accent,
+                    onTap: processing ? null : () => setState(() => _payFull = false),
+                  ),
+                  const SizedBox(height: 10),
+                  _PayAmountChoice(
+                    title: 'Pay full ₹${booking.totalAmount} now',
+                    subtitle: 'Nothing to pay after the service. Extra work you approve is paid later; '
+                        'if the final bill is lower, the difference is refunded automatically.',
+                    selected: _payFull,
+                    accent: _accent,
+                    onTap: processing ? null : () => setState(() => _payFull = true),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+
                 // ── Highlight bar (test notice while the gateway is a mock) ──
-                if (kPaymentTestMode)
+                if (testMode)
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
@@ -440,14 +478,14 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                 const SizedBox(height: 12),
                 _SummaryRow(
                   label: confirmationDue
-                      ? 'Booking confirmation charge'
+                      ? (_payFull ? 'Full booking amount' : 'Booking confirmation charge')
                       : widget.paymentType == 'advance'
                           ? 'Advance amount'
                           : 'Service amount',
                   value: amountText,
                   muted: true,
                 ),
-                if (confirmationDue) ...[
+                if (confirmationDue && !_payFull) ...[
                   const SizedBox(height: 12),
                   _SummaryRow(
                     label: 'Balance to pay after service',
@@ -510,6 +548,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                               booking: booking,
                               amount: amount,
                               paymentType: widget.paymentType,
+                              payFull: confirmationDue && _payFull,
                             );
                       },
                 style: ElevatedButton.styleFrom(
@@ -641,6 +680,68 @@ class _PaymentRecoveryCard extends StatelessWidget {
             TextButton(onPressed: onSupport, child: const Text('Contact support')),
           ]),
         ],
+      ),
+    );
+  }
+}
+
+/// One of the two "how much now" choices for an Electrician / Plumbing booking.
+class _PayAmountChoice extends StatelessWidget {
+  const _PayAmountChoice({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final Color accent;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: title,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: selected ? accent : AppColors.border, width: selected ? 1.6 : 1),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                    color: selected ? accent : AppColors.textSecondary, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                      const SizedBox(height: 3),
+                      Text(subtitle,
+                          style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.3)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

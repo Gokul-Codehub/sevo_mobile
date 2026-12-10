@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/api_error.dart';
+import '../../../core/push/launch_gate.dart';
 import '../../../core/utils/location_gate.dart' show useCurrentLocationWithHelp;
 import '../../../shared/theme/app_colors.dart';
 import '../../addresses/domain/address_models.dart' show Address;
@@ -17,9 +18,14 @@ import '../../catalog/data/marketplace_catalog_repository.dart';
 import '../data/coverage_repository.dart';
 import '../domain/coverage.dart';
 
+/// True when this start is Android bringing the app back after closing it in the background (the customer only
+/// switched to another app). Read once per app run; an in-app restart (logout, session expiry) counts as fresh.
+final restoredFromBackgroundProvider = Provider<bool>((ref) => LaunchGate.takeRestoredFromBackground());
+
 /// True once the customer has finished the "where should we deliver?" pop-up for this run of the app. It starts false
-/// on every launch, so the pop-up appears every time the app is opened.
-final locationPopupDoneProvider = StateProvider<bool>((ref) => false);
+/// on every real launch, so the pop-up appears every time the app is opened - but not when the customer merely
+/// switched to another app and back (even if Android closed SEVONIQ meanwhile to free memory).
+final locationPopupDoneProvider = StateProvider<bool>((ref) => ref.read(restoredFromBackgroundProvider));
 
 /// The Blinkit-style location pop-up shown on every app open (see AppAccessGate). Two choices: use the current
 /// location, or enter it manually. The chosen place is checked right here: if neither groceries nor services reach

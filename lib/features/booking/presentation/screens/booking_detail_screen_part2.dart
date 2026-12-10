@@ -523,61 +523,16 @@ class _PayAfterServiceCard extends ConsumerStatefulWidget {
 class _PayAfterServiceCardState extends ConsumerState<_PayAfterServiceCard> {
   bool _busy = false;
 
+  /// Pays through the real gateway (Razorpay via /payment/initiate/), the same
+  /// payment screen as every other online payment. The server works out the
+  /// amount still due for the completed service.
   Future<void> _payOnline() async {
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Pay online',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
-            const SizedBox(height: 6),
-            Text('Amount: \u20B9${widget.booking.totalAmount}',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF7E0),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Text(
-                'Test payment - no real money is charged while the payment gateway is being set up.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF8A6100), fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Pay now'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
     setState(() => _busy = true);
-    // Short pause so the test payment feels like a real one.
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    final result = await ref.read(bookingRepositoryProvider).settlePaymentOnline(widget.booking.id);
+    await context.push('/checkout/payment?booking=${widget.booking.id}&type=full');
     if (!mounted) return;
     setState(() => _busy = false);
-    switch (result) {
-      case Success():
-        ref.invalidate(bookingDetailProvider(widget.booking.id));
-        ref.invalidate(myBookingsProvider);
-        AppToast.show(context, 'Payment successful. Thank you!', type: AppToastType.info);
-      case Failure(:final error):
-        AppToast.show(context, error.message, type: AppToastType.error);
-    }
+    ref.invalidate(bookingDetailProvider(widget.booking.id));
+    ref.invalidate(myBookingsProvider);
   }
 
   Future<void> _payCash() async {

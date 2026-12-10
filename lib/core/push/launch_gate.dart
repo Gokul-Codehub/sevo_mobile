@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
 /// Holds a notification tap until the launch splash has finished.
 ///
 /// The splash runs once per app start. A tap that opens the app from a
@@ -7,6 +10,29 @@
 /// opened by the splash the moment it hands over to Home.
 class LaunchGate {
   LaunchGate._();
+
+  static bool _restoredFromBackground = false;
+
+  /// Asks Android whether this start is the app coming back after the system closed it in the background (same
+  /// visit) rather than a real launch. Android only; anything else (iOS, web, an error) counts as a real launch.
+  static Future<void> detectRestore() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      _restoredFromBackground = await const MethodChannel('sevoniq/launch')
+              .invokeMethod<bool>('wasRestored')
+              .timeout(const Duration(milliseconds: 400)) ??
+          false;
+    } catch (_) {
+      _restoredFromBackground = false;
+    }
+  }
+
+  /// Read once (and cleared): a later in-app restart (logout, session expiry) is a fresh start again.
+  static bool takeRestoredFromBackground() {
+    final r = _restoredFromBackground;
+    _restoredFromBackground = false;
+    return r;
+  }
 
   /// True once the splash has handed over to Home (or was deliberately skipped).
   static bool splashDone = false;

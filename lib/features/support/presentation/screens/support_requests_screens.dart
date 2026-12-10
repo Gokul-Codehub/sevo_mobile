@@ -534,15 +534,29 @@ class _SupportTicketScreenState extends ConsumerState<SupportTicketScreen> {
     }
   }
 
+  // Set synchronously on the first tap: [_busy] only disables the button after
+  // the next frame, so a quick double tap (or a keyboard "send" plus a tap)
+  // used to post the same message twice.
+  bool _sending = false;
+
   Future<void> _send() async {
+    if (_sending) return;
     final text = _reply.text.trim();
     if (text.isEmpty) return;
+    _sending = true;
+    // Clear the box at once so the same text can't be sent again while the
+    // request is in flight; put it back if the send fails.
+    _reply.clear();
     final repo = ref.read(supportRequestsRepositoryProvider);
-    await _run(() async {
-      final r = await repo.reply(widget.id, text);
-      if (r is Success) _reply.clear();
-      return r;
-    }, '');
+    try {
+      await _run(() async {
+        final r = await repo.reply(widget.id, text);
+        if (r is! Success && mounted && _reply.text.isEmpty) _reply.text = text;
+        return r;
+      }, '');
+    } finally {
+      _sending = false;
+    }
   }
 
   @override

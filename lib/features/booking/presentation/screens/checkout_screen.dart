@@ -1,9 +1,12 @@
 import '../../../auth/domain/auth_return.dart';
 import '../../../../core/analytics/analytics_manager.dart';
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
+import 'package:geocoding/geocoding.dart' show placemarkFromCoordinates;
+import 'package:geolocator/geolocator.dart' show Geolocator, LocationAccuracy, LocationPermission, LocationSettings, Position;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -135,8 +138,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     _bootstrapInitialService();
     // Added 2026-09-19: prompt to turn on device location right as the
     // customer reaches checkout — see location_gate.dart's doc comment.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ensureLocationEnabled(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted) await ensureLocationEnabled(context);
+      // Where the phone is right now, so it can be offered as the service address.
+      if (mounted) unawaited(_detectHere());
     });
     // Fixed 2026-10-06: PricingConfigNotifier only fetches the live
     // admin-set pricing once, at app cold start — the admin Settings >
@@ -404,7 +409,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         // Pay Online: take the (test) payment now. The booking only shows
         // its success screen once the payment goes through.
         AppToast.show(context, 'Almost done - complete your payment to confirm.');
-        context.go('/checkout/payment?booking=${result.booking!.id}&type=full&from=checkout');
+        // Pushed (not go): back from the payment page returns to this booking summary.
+        context.push('/checkout/payment?booking=${result.booking!.id}&type=full&from=checkout');
         return;
       }
       AnalyticsManager.instance.track(AnalyticsEvents.bookingConfirmed, {'payment_method': _paymentMethod});
@@ -657,6 +663,106 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   String _titleCase(String s) =>
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1).toLowerCase();
 
+  /// The phone's current position (read when checkout opens), offered as the service address when it is not one of
+  /// the saved addresses yet. Only read when location is already allowed: checkout never asks for it here.
+  double? _hereLat;
+  double? _hereLng;
+  String _hereLabel = '';
+
+  Future<void> _detectHere() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm != LocationPermission.always && perm != LocationPermission.whileInUse) return;
+      Position? pos = await Geolocator.getLastKnownPosition();
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 8)),
+        );
+      } catch (_) {
+        // keep the last known position
+      }
+      if (pos == null || !mounted) return;
+      var label = '';
+      try {
+        final marks = await placemarkFromCoordinates(pos.latitude, pos.longitude);
+        if (marks.isNotEmpty) {
+          final p = marks.first;
+          label = [p.subLocality, p.locality].where((v) => (v ?? '').trim().isNotEmpty).join(', ');
+          if ((p.postalCode ?? '').trim().isNotEmpty) label = label.isEmpty ? p.postalCode! : '$label - ${p.postalCode}';
+        }
+      } catch (_) {
+        // the coordinates are enough to place the pin
+      }
+      if (!mounted) return;
+      setState(() {
+        _hereLat = pos!.latitude;
+        _hereLng = pos.longitude;
+        _hereLabel = label.isEmpty ? 'Your current location' : label;
+      });
+    } catch (_) {
+      // location is optional here
+    }
+  }
+
+  /// True when the phone's current position is known and is not one of the saved addresses (within ~100 m).
+  bool _hereNotSaved(List<Address> saved) {
+    final lat = _hereLat, lng = _hereLng;
+    if (lat == null || lng == null) return false;
+    for (final a in saved) {
+      if (a.latitude == null || a.longitude == null) continue;
+      final dLat = (a.latitude! - lat) * 111000;
+      final dLng = (a.longitude! - lng) * 111000 * 0.97; // ~cos(13 deg) for South India
+      if (dLat * dLat + dLng * dLng < 100 * 100) return false;
+    }
+    return true;
+  }
+
+  Widget _currentLocationCard() {
+    final place = _hereLabel;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => context.push('/addresses/add?from=checkout&lat=$_hereLat&lng=$_hereLng'),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF3F8FF),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFBFD4F6)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.my_location_rounded, color: _blue, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Use your current location',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                  const SizedBox(height: 2),
+                  Text(place,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, height: 1.35, color: AppColors.textSecondary)),
+                  const SizedBox(height: 2),
+                  const Text('Add your house / flat number and use it for this booking',
+                      style: TextStyle(fontSize: 11, color: _blue, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: _blue),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildAddressSection(Address? selected) {
     final addresses = ref.watch(addressListProvider).valueOrNull ?? const <Address>[];
     final list = <Address>[...addresses];
@@ -679,6 +785,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             ),
           ),
           const SizedBox(height: 12),
+          if (_hereNotSaved(list)) ...[
+            _currentLocationCard(),
+            const SizedBox(height: 10),
+          ],
           for (final a in list)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),

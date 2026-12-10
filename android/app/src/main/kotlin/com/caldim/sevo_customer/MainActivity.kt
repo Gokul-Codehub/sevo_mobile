@@ -5,12 +5,36 @@ import android.os.Bundle
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.GeneratedPluginRegistrant
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private const val KEY_SAVED_AT = "sevoniq_saved_at"
+        /** A comeback within this time is the same visit, not a new launch. */
+        private const val RESTORE_WINDOW_MS = 3L * 60 * 60 * 1000
+    }
+
+    /**
+     * True when Android closed the app in the background (to free memory, e.g. while the customer was in WhatsApp)
+     * and is now bringing it back. Android hands back the state saved when the app went to the background ONLY in
+     * that case - never after the customer swiped the app away or on a normal launch. The app uses this to avoid
+     * asking for the delivery location again on what, for the customer, is the same visit.
+     */
+    private var restoredFromBackground = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before super.onCreate: configureFlutterEngine (which answers the app's question) runs inside it.
+        val savedAt = savedInstanceState?.getLong(KEY_SAVED_AT, 0L) ?: 0L
+        val age = System.currentTimeMillis() - savedAt
+        restoredFromBackground = savedAt > 0L && age in 0..RESTORE_WINDOW_MS
         super.onCreate(savedInstanceState)
         requestHighestRefreshRate()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(KEY_SAVED_AT, System.currentTimeMillis())
     }
 
     override fun onResume() {
@@ -50,6 +74,9 @@ class MainActivity : FlutterActivity() {
             GeneratedPluginRegistrant.registerWith(flutterEngine)
         } catch (t: Throwable) {
             Log.e("MainActivity", "Failed to register plugins safely: ${t.message}", t)
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sevoniq/launch").setMethodCallHandler { call, result ->
+            if (call.method == "wasRestored") result.success(restoredFromBackground) else result.notImplemented()
         }
     }
 }

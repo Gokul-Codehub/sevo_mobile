@@ -34,11 +34,13 @@ class PaymentRepository {
     required int bookingId,
     Decimal? amount,
     String? paymentType, // 'advance' | 'balance' | 'full'
+    bool payFull = false,
   }) async {
     try {
       final response = await api.post(
         '/payment/initiate/',
-        data: {'booking_id': bookingId},
+        // The server decides the amount; pay_full only asks for the whole booking instead of the confirmation charge.
+        data: {'booking_id': bookingId, if (payFull) 'pay_full': true},
       );
       return ResponseNormalizer.extract(
         response,
@@ -110,6 +112,32 @@ class PaymentRepository {
     return (onlineAvailable: false, walletPartPayment: false);
   }
 
+  /// True only when the server says online payments run against a TEST gateway:
+  /// the sandbox / Paytm mock, or a Razorpay test key (`rzp_test_...`).
+  /// A live Razorpay key - or any error reaching the server - means no
+  /// "test payment" notice: production customers must never see it.
+  Future<bool> isPaymentTestMode() async {
+    try {
+      final response = await api.get('/payment/config/');
+      final res = ResponseNormalizer.extract<Map<String, dynamic>>(
+        response,
+        (d) => d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{},
+      );
+      if (res is Success<Map<String, dynamic>>) {
+        final d = res.data;
+        final provider = (d['provider'] ?? '').toString().toLowerCase();
+        final keyId = (d['key_id'] ?? '').toString();
+        return parseBoolOrDefault(d['sandbox'], false) ||
+            provider == 'paytm_mock' ||
+            provider == 'sandbox' ||
+            keyId.startsWith('rzp_test_');
+      }
+    } on Exception {
+      // fall through
+    }
+    return false;
+  }
+
   /// GET /api/wallet/ — the signed-in customer's SEVO wallet balance, or
   /// null (guest / unavailable).
   Future<double?> getWalletBalance() async {
@@ -175,4 +203,10 @@ class PaymentRepository {
 // ── Provider ─────────────────────────────────────────────────────────────────
 final paymentRepositoryProvider = Provider<PaymentRepository>((ref) {
   return PaymentRepository(api: ref.watch(apiClientProvider));
+});
+
+/// Whether the payment gateway is in TEST mode, as the server reports it.
+/// Drives the "Test payment - no real money is charged" notice.
+final paymentTestModeProvider = FutureProvider.autoDispose<bool>((ref) {
+  return ref.watch(paymentRepositoryProvider).isPaymentTestMode();
 });

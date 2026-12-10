@@ -16,6 +16,9 @@ import 'not_served_view.dart';
 ///    signing in does not close it: the customer is still asked to select or confirm the location afterwards;
 ///  * if we are SURE neither groceries nor services is served at the chosen location, a page says so.
 /// An unknown coverage answer (check still running, network down) never blocks.
+/// Becomes true 2 seconds after start: how long the remembered place may take to load after a background restore.
+final _restoreGraceProvider = FutureProvider<bool>((ref) => Future<bool>.delayed(const Duration(seconds: 2), () => true));
+
 class AppAccessGate extends ConsumerWidget {
   const AppAccessGate({super.key, required this.child});
 
@@ -39,6 +42,13 @@ class AppAccessGate extends ConsumerWidget {
     final popupDone = ref.watch(locationPopupDoneProvider);
 
     if (!popupDone) return _withPopup(show: true, noPlaceYet: point.label.isEmpty);
+
+    // Back from the background: the remembered place is read from the phone's storage, which takes a moment. Give
+    // it that moment; if there is still no place after it, ask for one (never the "no location" page here).
+    if (point.label.isEmpty && ref.watch(restoredFromBackgroundProvider)) {
+      final waited = ref.watch(_restoreGraceProvider).valueOrNull ?? false;
+      return _withPopup(show: waited, noPlaceYet: true);
+    }
 
     if (point.label.isEmpty) {
       final mode = ref.watch(homeFlowModeProvider);

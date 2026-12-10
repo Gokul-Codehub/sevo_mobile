@@ -745,6 +745,11 @@ class _BookingCard extends ConsumerWidget {
                     ),
                   ),
                 ],
+                // Cancelled by SEVONIQ / the service partner: say so, with their reason, right on the card.
+                if (booking.cancelledByOthers) ...[
+                  const SizedBox(height: 8),
+                  _CancelledByNote(booking: booking),
+                ],
                 const SizedBox(height: 12),
 
                 // Thumbnail + title / schedule / technician
@@ -949,6 +954,49 @@ class _BookingCard extends ConsumerWidget {
 }
 
 /// Skeleton that mirrors [_BookingCard]'s layout while bookings first load.
+class _CancelledByNote extends StatelessWidget {
+  const _CancelledByNote({required this.booking});
+
+  final Booking booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final reason = (booking.cancellationReason ?? '').trim();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEC),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(Icons.info_outline_rounded, size: 14, color: Color(0xFFB42318)),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                  text: booking.cancelledByLabel ?? 'Booking cancelled',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                if (reason.isNotEmpty) TextSpan(text: ': $reason'),
+              ]),
+              style: const TextStyle(fontSize: 11.5, color: Color(0xFFB42318), height: 1.3),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _BookingCardSkeleton extends StatelessWidget {
   const _BookingCardSkeleton();
 

@@ -72,7 +72,14 @@ class _StickyHomeHeader extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: ink,
+                    // The selected pill is always WHITE, so its label must be
+                    // dark; [ink] is chosen against the (possibly dark) panel
+                    // and was white-on-white here.
+                    color: selected
+                        ? (flowMode == HomeFlowMode.groceries
+                            ? AppColors.swatch1A1A1A
+                            : AppColors.navy)
+                        : ink,
                   ),
                 ),
               ),
