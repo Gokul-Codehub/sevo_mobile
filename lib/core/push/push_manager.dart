@@ -23,6 +23,7 @@ import '../network/session_interceptors.dart' show SessionNotice;
 import '../storage/secure_storage.dart' show secureStorageProvider;
 import '../services/notification_service.dart';
 import '../navigation/pending_link.dart';
+import '../utils/external_link.dart';
 import '../utils/app_logger.dart';
 import '../../shared/utils/app_toast.dart';
 import 'device_facts.dart';
@@ -66,6 +67,14 @@ class PushRepository {
     } catch (_) {
       return false;
     }
+  }
+
+  /// A marketing push was tapped: lets the campaign page show real "opened" numbers. Best effort, signed-in customers only.
+  Future<void> reportOpened(String campaignId, String recipientId) async {
+    try {
+      await api.post('/app/push/opened/',
+          data: {'campaign_id': int.tryParse(campaignId), 'recipient_id': int.tryParse(recipientId)}, options: _opts);
+    } catch (_) {}
   }
 
   /// Logout: the phone stops receiving the previous user's pushes.
@@ -209,6 +218,8 @@ class PushManager {
   }
 
   void handleTap(PushMessage m) {
+    final cid = (m.data['campaign_id'] ?? '').toString(), rid = (m.data['recipient_id'] ?? '').toString();
+    if (cid.isNotEmpty && rid.isNotEmpty && rid != '0') NotificationService.onCampaignOpened?.call(cid, rid);
     if (m.type == 'force_logout') {
       onForceLogout?.call();
       return;
@@ -233,6 +244,7 @@ class PushManager {
   static String? appRouteFor(String? route) {
     final safe = safeRoute(route);
     if (safe == null) return null;
+    if (isExternalLink(safe)) return safe;
     final path = safe.split('?').first;
     // The website's public tracking link is /tracking/<token>; the app's tracking screen is /track/<token>.
     if (path.startsWith('/tracking/') && path.length > '/tracking/'.length) return '/track/${path.substring('/tracking/'.length)}';
@@ -244,6 +256,7 @@ class PushManager {
   static String? safeRoute(String? route) {
     if (route == null) return null;
     final r = route.trim();
+    if (isExternalLink(r)) return r; // a website or Play Store / App Store link
     if (!r.startsWith('/') || r.startsWith('//') || r.contains('://') || r.contains(r'\')) return null;
     return r;
   }
@@ -263,6 +276,9 @@ final pushRepositoryProvider = Provider<PushRepository>(
 );
 
 final pushManagerProvider = Provider<PushManager>((ref) {
+  NotificationService.onCampaignOpened = (campaignId, recipientId) {
+    if (ref.read(isUserAuthenticatedProvider)) unawaited(ref.read(pushRepositoryProvider).reportOpened(campaignId, recipientId));
+  };
   final manager = PushManager(
     messaging: ref.watch(pushMessagingProvider),
     repository: ref.watch(pushRepositoryProvider),
@@ -270,6 +286,10 @@ final pushManagerProvider = Provider<PushManager>((ref) {
     onAppUpdate: () => unawaited(ref.read(appUpdateControllerProvider.notifier).check(CheckReason.manual)),
     onNavigate: (route) {
       void open(String route) {
+        if (isExternalLink(route)) {
+          unawaited(openExternalLink(route));
+          return;
+        }
         final context = rootNavigatorKey.currentContext;
         if (context == null) return;
         // Account-specific screens while signed out: sign in first, then continue to the screen.
@@ -303,6 +323,10 @@ final pushManagerProvider = Provider<PushManager>((ref) {
             ? null
             : () {
                 final target = PushManager.appRouteFor(route);
+                if (target != null && isExternalLink(target)) {
+                  unawaited(openExternalLink(target));
+                  return;
+                }
                 final ctx = rootNavigatorKey.currentContext;
                 if (target == null || ctx == null) return;
                 if (PendingLink.needsSignIn(target) && !ref.read(isUserAuthenticatedProvider)) {

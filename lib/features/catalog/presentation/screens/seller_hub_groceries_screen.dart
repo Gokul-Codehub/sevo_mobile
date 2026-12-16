@@ -274,6 +274,11 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
               }
             }
             _appliedInitialSlug = true;
+            // The title above was worked out before this deep link picked its category; draw it again now that it has,
+            // otherwise the header keeps naming the first category while the rail highlights another one.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() {});
+            });
           }
 
           final effectiveRootId = _selectedRootId ?? defaultRoot.id;

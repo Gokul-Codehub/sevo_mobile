@@ -125,9 +125,16 @@ AppLink resolveWebLink(String rawUrl, {Set<String>? knownCategorySlugs}) {
       route: '${isProduce ? '/vegetables/seller-hub' : '/groceries/seller-hub'}?category=${Uri.encodeQueryComponent(cat)}',
     );
   }
-  // The website's product page /marketplace/product/<id> -> the app's /products/<id> screen (it looks the product up by id).
-  final webProduct = RegExp(r'^/marketplace/product/(\d+)$').firstMatch(path);
+  // The chatbot writes /marketplace/products/<id> (plural); the website also has /marketplace/product/<id>.
+  // Both -> the app's /products/<id> screen (it looks the product up by id).
+  final webProduct = RegExp(r'^/marketplace/products?/(\d+)$').firstMatch(path);
   if (webProduct != null) return AppLink(route: '/products/${webProduct.group(1)}');
+  // Chatbot links to the grocery orders list / one grocery order, and to help & contact.
+  if (path == '/marketplace/orders' || path == '/marketplace/my-orders') return const AppLink(route: '/grocery-orders');
+  final marketOrder = RegExp(r'^/marketplace/orders/([A-Za-z0-9_-]+)$').firstMatch(path);
+  if (marketOrder != null) return AppLink(route: '/grocery-orders/${marketOrder.group(1)}');
+  if (path == '/help' || path == '/help-center' || path == '/faq') return const AppLink(route: '/support');
+  if (path == '/contact' || path == '/contact-us') return const AppLink(route: '/support/new');
   // An admin "Offers page" rule (/offers?mode=upto&v=60&cats=12,14&scope=grocery) is an app screen of its own. Without this
   // it fell through to the website and opened a browser instead of the offers page.
   if (path == '/offers') return AppLink(route: uri.hasQuery ? '/offers?${uri.query}' : '/offers');

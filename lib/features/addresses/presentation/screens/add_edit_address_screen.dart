@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../../../core/utils/quick_position.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -169,11 +170,10 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
       if (!await Geolocator.isLocationServiceEnabled()) return;
       final perm = await Geolocator.checkPermission();
       if (perm != LocationPermission.always && perm != LocationPermission.whileInUse) return;
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 8),
-        ),
+      final position = await quickDevicePosition(
+        maxLastKnownAge: const Duration(minutes: 5),
+        balancedWait: const Duration(seconds: 5),
+        allowPrecise: false,
       );
       if (!mounted || _pinMoved) return; // the customer already placed the pin
       setState(() {
@@ -213,12 +213,8 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
+      // Quick fix first (recent fix, else Wi-Fi/network); the precise GPS read is only the fallback. The pin can be dragged.
+      final position = await quickDevicePosition();
 
       if (!mounted) return;
       setState(() {

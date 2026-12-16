@@ -17,6 +17,7 @@ import '../widgets/gt_coverage_map.dart';
 import '../../../../shared/maps/sevo_map_style.dart';
 import '../../../../shared/utils/app_toast.dart';
 import '../../../../core/utils/app_logger.dart';
+import '../../../../core/utils/quick_position.dart';
 
 /// Drop-off location picker for Goods & Transport.
 ///
@@ -105,11 +106,10 @@ class _DropLocationPickerScreenState extends ConsumerState<DropLocationPickerScr
       if (!await Geolocator.isLocationServiceEnabled()) return;
       final perm = await Geolocator.checkPermission();
       if (perm != LocationPermission.always && perm != LocationPermission.whileInUse) return;
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 8),
-        ),
+      final position = await quickDevicePosition(
+        maxLastKnownAge: const Duration(minutes: 5),
+        balancedWait: const Duration(seconds: 5),
+        allowPrecise: false,
       );
       if (!mounted || _keepTypedAddress) return;
       await _moveTo(position.latitude, position.longitude, zoom: 17);
@@ -242,12 +242,7 @@ class _DropLocationPickerScreenState extends ConsumerState<DropLocationPickerScr
         _showError('Location access is off. You can search or pin the drop point manually.');
         return;
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
+      final position = await quickDevicePosition();
       if (!mounted) return;
       await _moveTo(position.latitude, position.longitude, zoom: 16);
     } catch (_) {

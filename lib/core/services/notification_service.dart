@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -9,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../routing/app_router.dart' show rootNavigatorKey;
 import '../push/launch_gate.dart';
 import '../utils/app_logger.dart';
+import '../utils/external_link.dart';
 
 /// Posts real notifications to the device's system notification center
 /// (Android status bar / notification shade, iOS Notification Center) for
@@ -162,9 +164,23 @@ class NotificationService {
   /// notification (payload `web:<claimExpiryMillis>|<web path>`).
   void Function(String webPath, DateTime? claimExpiresAt)? webLinkHandler;
 
+  /// Set by the push manager: counts a campaign tap on the server (campaign id, recipient id).
+  static void Function(String campaignId, String recipientId)? onCampaignOpened;
+
   void _onNotificationTapped(NotificationResponse response) {
-    final route = response.payload;
+    var route = response.payload;
     if (route == null || route.isEmpty) return;
+    final parts = route.split('\u0001'); // route, then campaign id and recipient id when it came from a campaign
+    if (parts.length == 3) {
+      route = parts[0];
+      onCampaignOpened?.call(parts[1], parts[2]);
+      if (route.isEmpty) return;
+    }
+    if (isExternalLink(route)) {
+      // A campaign that points outside the app (website, Play Store, App Store).
+      unawaited(openExternalLink(route));
+      return;
+    }
     if (route.startsWith('web:')) {
       final rest = route.substring(4);
       final bar = rest.indexOf('|');

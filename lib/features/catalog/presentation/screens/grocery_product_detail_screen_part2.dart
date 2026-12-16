@@ -552,6 +552,7 @@ class _BottomActions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!product.inStock && NotifyMeButton.supports(product)) return NotifyMeButton(product: product, height: _h);
     if (!product.inStock) {
       return Container(
         height: _h,

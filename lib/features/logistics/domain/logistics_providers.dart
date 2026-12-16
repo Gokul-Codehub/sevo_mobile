@@ -17,6 +17,7 @@ import 'gt_models.dart';
 import 'logistics_models.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import '../../../core/utils/app_logger.dart';
+import '../../../core/utils/quick_position.dart';
 
 /// Currently selected booking appointment date.
 final selectedBookingDateProvider = StateProvider<DateTime>((ref) {
@@ -684,35 +685,17 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
   }
 
   /// The quickest usable position. Quiet launches take a recent last-known fix at once (no waiting for the GPS chip)
-  /// and otherwise a balanced fix (network/Wi-Fi/cell, a second or two); the explicit "Use current location" button
-  /// asks for a fresh high-accuracy fix. A timeout falls back to the last-known fix instead of failing.
-  Future<Position> _fastPosition({required bool fresh}) async {
-    if (!fresh) {
-      try {
-        final last = await Geolocator.getLastKnownPosition();
-        if (last != null && DateTime.now().difference(last.timestamp).abs() < const Duration(minutes: 20)) return last;
-      } catch (e) {
-        AppLogger.d('[SWALLOWED]', 'logistics_providers:691 $e'); // best-effort; logged in debug builds only
-      }
-    }
-    try {
-      return await Geolocator.getCurrentPosition(
-        locationSettings: LocationSettings(
-          accuracy: fresh ? LocationAccuracy.high : LocationAccuracy.medium,
-          timeLimit: Duration(seconds: fresh ? 10 : 8),
-        ),
+  /// and otherwise a balanced fix (network/Wi-Fi/cell, a second or two). The explicit "Use current location" button
+  /// takes a fix up to 2 minutes old, else the same balanced fix, and only then a high-accuracy GPS read. A timeout falls
+  /// back to the last-known fix instead of failing. (See quickDevicePosition.)
+  Future<Position> _fastPosition({required bool fresh}) => quickDevicePosition(
+        // The explicit button accepts a fix up to 2 minutes old (the phone has not gone anywhere); a quiet launch 20.
+        maxLastKnownAge: fresh ? const Duration(minutes: 2) : const Duration(minutes: 20),
+        balancedWait: Duration(seconds: fresh ? 4 : 5),
+        // Only the explicit button falls back to a cold high-accuracy GPS read; a quiet launch never waits for it.
+        allowPrecise: fresh,
+        preciseWait: const Duration(seconds: 6),
       );
-    } catch (_) {
-      Position? last;
-      try {
-        last = await Geolocator.getLastKnownPosition();
-      } catch (e) {
-        AppLogger.d('[SWALLOWED]', 'logistics_providers:704 $e'); // best-effort; logged in debug builds only
-      }
-      if (last != null) return last;
-      rethrow;
-    }
-  }
 
   /// Names a point (reverse geocoding is best effort and bounded; the coordinates are always real).
   Future<({String address, String pincode})?> _nameFor(double lat, double lng) async {
@@ -759,7 +742,9 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
       final lat = position.latitude;
       final lng = position.longitude;
       if (waitForName) {
-        final named = await _nameFor(lat, lng);
+        // The street name never holds the customer up for long: after 2.5 s the coordinates are used and the name
+        // is filled in a moment later (see detectAndSetCurrentLocation).
+        final named = await _nameFor(lat, lng).timeout(const Duration(milliseconds: 2500), onTimeout: () => null);
         return CustomerLocationState(
           address: named?.address ?? 'Current location',
           pincode: named?.pincode ?? '',
@@ -866,7 +851,11 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
       }
       if (permission == LocationPermission.denied) return false;
 
-      _set(await _readPosition(fresh: true, waitForName: true));
+      final fix = await _readPosition(fresh: true, waitForName: true);
+      _set(fix);
+      if (fix.address == 'Current location' && fix.latitude != null && fix.longitude != null) {
+        _nameLater(fix.latitude!, fix.longitude!); // the name was slow: add it as soon as it arrives
+      }
       return true;
     } catch (_) {
       return false;

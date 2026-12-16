@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/storage/secure_storage.dart';
 import 'catalog_models.dart';
+import 'product_view_reporter.dart';
 import '../../../core/utils/app_logger.dart';
 
 /// What the customer recently opened (services and grocery items), newest first, kept on the phone.
@@ -113,7 +114,9 @@ class _RecordRecentViewState extends ConsumerState<RecordRecentView> {
     final item = widget.item;
     if (item.isGoodsTransport) return; // Goods & Transport is booked on its own page, not browsed
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(recentlyViewedProvider.notifier).record(item);
+      if (!mounted) return;
+      ref.read(recentlyViewedProvider.notifier).record(item);
+      reportProductView(ref, item); // lets the server send a "still thinking about it?" reminder
     });
   }
 

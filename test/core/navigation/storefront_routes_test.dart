@@ -61,7 +61,7 @@ void main() {
     }
 
     test('_openCategory in grocery_section_layouts.dart never pushes a product page', () {
-      final src = File('lib/features/home/presentation/widgets/grocery_section_layouts.dart').readAsStringSync();
+      final src = File('lib/features/home/presentation/widgets/grocery_section_layouts_part2.dart').readAsStringSync();
       final body = functionBody(src, 'Future<void> _openCategory(');
       expect(body, isNot(contains('/products/')));
       expect(body, isNot(contains('toServiceItem')));
@@ -69,7 +69,7 @@ void main() {
     });
 
     test('_openCategoryListing never pushes a product page', () {
-      final src = File('lib/features/home/presentation/widgets/grocery_section_layouts.dart').readAsStringSync();
+      final src = File('lib/features/home/presentation/widgets/grocery_section_layouts_part2.dart').readAsStringSync();
       final body = functionBody(src, 'void _openCategoryListing(');
       expect(body, isNot(contains('/products/')));
     });

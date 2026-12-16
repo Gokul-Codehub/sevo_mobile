@@ -18,6 +18,7 @@ import '../../data/recipe_models.dart';
 import '../../domain/catalog_models.dart';
 import '../../domain/catalog_providers.dart';
 import '../widgets/product_card.dart';
+import '../widgets/notify_me_button.dart';
 import '../widgets/product_reviews_section.dart';
 import '../../../../core/navigation/safe_back.dart';
 

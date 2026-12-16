@@ -596,7 +596,8 @@ class BookingRepository {
   // long as the logged-in user is the booking's own customer -- no extra
   // token/param needed. Returns the raw PDF bytes for the caller to
   // save/share.
-  Future<Result<Uint8List>> downloadInvoice(int bookingId) =>
+  /// [bookingId] is the numeric id or the booking code (the server accepts both).
+  Future<Result<Uint8List>> downloadInvoice(Object bookingId) =>
       _downloadPdf('/booking/$bookingId/invoice/', 'Invoice is not available for this booking yet.');
 
   /// GET /api/booking/<id>/receipt/ - the advance-payment receipt PDF (the web's

@@ -17,6 +17,7 @@ import '../../../auth/domain/auth_notifier.dart';
 import '../../../catalog/domain/catalog_providers.dart';
 import '../../../home/domain/home_flow_mode.dart';
 import '../../domain/ai_assistant_models.dart';
+import 'ai_invoice_opener.dart';
 import '../../domain/ai_assistant_providers.dart';
 import '../../../../shared/utils/date_utils.dart';
 import '../../../../core/utils/app_logger.dart';
@@ -876,15 +877,17 @@ List<InlineSpan> _parseAiMarkdownSpans(
 }) {
   // `[label](url)` — the model sometimes wraps the label in ** and sometimes
   // leaves a space between ] and (.
-  final linkPattern = RegExp(r'\[([^\]]+)\]\s*\(([^)\s]+)\)');
+  // A bare https link the model typed without brackets is tappable too (and opens the matching app screen).
+  final linkPattern = RegExp(r'\[([^\]]+)\]\s*\(([^)\s]+)\)|(https?://[^\s)\]]+)');
   final spans = <InlineSpan>[];
   var lastEnd = 0;
   for (final match in linkPattern.allMatches(text)) {
     if (match.start > lastEnd) {
       spans.addAll(_boldSpans(text.substring(lastEnd, match.start), baseStyle));
     }
-    final label = match.group(1)!.replaceAll('**', '').trim();
-    final url = match.group(2)!;
+    final bare = match.group(3)?.replaceFirst(RegExp(r'[.,;:!?]+$'), '');
+    final label = bare ?? match.group(1)!.replaceAll('**', '').trim();
+    final url = bare ?? match.group(2)!;
     if (onLink == null) {
       spans.add(
         TextSpan(
@@ -954,6 +957,11 @@ List<InlineSpan> _boldSpans(String text, TextStyle baseStyle) {
 ///   /vegetables  /groceries             -> Groceries home
 ///   /bookings  /cart  /profile  /support -> the matching tab/screen
 void openAiAssistantLink(BuildContext context, WidgetRef ref, String rawUrl) {
+  // An invoice link is a signed-in download: fetch it here and show the PDF in the app (a browser could not open it).
+  if (isAiInvoiceLink(rawUrl)) {
+    openAiInvoice(context, ref, rawUrl);
+    return;
+  }
   // The same map the notifications use, so every page the app has (products, combos, offers, grocery orders, support
   // tickets ...) opens inside the app. Only pages the app has no screen for open on the website.
   final known = ref.read(categoriesProvider).valueOrNull?.map((c) => c.slug).toSet();
