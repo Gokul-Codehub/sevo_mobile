@@ -42,7 +42,7 @@ class StudioTitle extends StatelessWidget {
     required this.style,
     this.imageUrl = '',
     this.font = '',
-    this.maxLines = 1,
+    this.maxLines = 2,
     this.imageHeight = 34,
     this.trailing,
   });

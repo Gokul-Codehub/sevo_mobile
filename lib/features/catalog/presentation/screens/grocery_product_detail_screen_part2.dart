@@ -856,3 +856,145 @@ class _RecipeCard extends StatelessWidget {
     );
   }
 }
+
+
+/// The short "About this item" card on the product page: a two-line preview and a secondary "See details" button. The
+/// full text (highlights, nutrition, storage, seller...) opens in [_showAboutSheet], so the page itself stays short and
+/// the products below it come into view sooner.
+class _AboutItemTeaser extends StatelessWidget {
+  const _AboutItemTeaser({required this.text, required this.onSeeDetails});
+
+  final String text;
+  final VoidCallback onSeeDetails;
+
+  /// The first free-form sentence(s) of the description: lines that are not a "Label:" heading.
+  String get _preview {
+    final lines = text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty);
+    for (final l in lines) {
+      if (!l.endsWith(':') && l.length > 12) return l;
+    }
+    return lines.isEmpty ? '' : lines.first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = _preview;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7FAF8),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE6EEE9)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionHeading('About this item'),
+          if (preview.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              preview,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13.5, height: 1.4, color: AppColors.textSecondary),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: onSeeDetails,
+              icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
+              label: const Text('See details', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _gpGreen,
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFFCFDCD4)),
+                minimumSize: const Size.fromHeight(46),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bottom sheet with everything about the item - the same look as the delivery-location pop-up: white, rounded top,
+/// grab handle, the page dimmed behind it.
+Future<void> _showAboutSheet(BuildContext context, ServiceItem product, String text, List<String> gallery) {
+  final thumb = gallery.isNotEmpty ? gallery.first : product.imageUrl;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: const Color(0x99000000),
+    builder: (sheetContext) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.82,
+      minChildSize: 0.5,
+      maxChildSize: 0.95,
+      builder: (context, controller) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: const Color(0xFFD4D8D6), borderRadius: BorderRadius.circular(2))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+              child: Row(
+                children: [
+                  if ((thumb ?? '').isNotEmpty)
+                    Container(
+                      width: 52,
+                      height: 52,
+                      margin: const EdgeInsets.only(right: 12),
+                      decoration: BoxDecoration(color: _gpHero, borderRadius: BorderRadius.circular(12)),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: AppRemoteImage(imageUrl: thumb, rawPath: thumb, title: product.title, width: 52, height: 52, fit: BoxFit.contain),
+                      ),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('About this item', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _gpGreen)),
+                        const SizedBox(height: 2),
+                        Text(
+                          product.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary, height: 1.2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, thickness: 1, color: Color(0xFFEEF1EF)),
+            Expanded(
+              child: SingleChildScrollView(
+                controller: controller,
+                padding: EdgeInsets.fromLTRB(20, 16, 20, 24 + MediaQuery.of(context).padding.bottom),
+                child: _ProductAboutSection(text: text, showHeading: false),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

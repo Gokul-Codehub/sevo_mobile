@@ -303,7 +303,20 @@ class _BestsellerTileCard extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                     child: imagesPending
-                        ? const ShimmerBox(borderRadius: 8)
+                        // Same 2x2 layout as the loaded tile, so thumbnails fill cells instead of the tile jumping.
+                        ? GridView.builder(
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: 4,
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 2,
+                              mainAxisSpacing: 2,
+                            ),
+                            itemBuilder: (context, i) => const ClipRRect(
+                              borderRadius: BorderRadius.all(Radius.circular(8)),
+                              child: ShimmerBox(borderRadius: 0),
+                            ),
+                          )
                         : thumbs.isEmpty
                             ? const Center(
                                 child: Icon(Icons.local_grocery_store_rounded,

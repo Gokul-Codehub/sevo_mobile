@@ -139,7 +139,7 @@ class _BookingNotificationWatcherState
 
   /// Marketplace (grocery) orders that are out for delivery.
   final Set<int> _liveOrdersShown = {};
-  static int _orderLiveId(String orderNumber) => orderNumber.hashCode & 0x7fffffff;
+  static int _orderLiveId(String orderNumber) => NotificationService.liveIdForOrderNumber(orderNumber);
 
   /// OTPs already announced on this phone (order number + code), so each code alerts once.
   final Set<String> _otpAnnounced = {};

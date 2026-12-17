@@ -289,8 +289,9 @@ class BookAgainTile extends ConsumerWidget {
                   fit: StackFit.expand,
                   children: [
                     ColoredBox(
+                      // White behind the photo for groceries (it was a pale green that showed as a tinted frame).
                       color: isGrocery
-                          ? const Color(0xFFF0FDF4)
+                          ? Colors.white
                           : const Color(0xFFF8FAFC),
                       child: Padding(
                        padding: EdgeInsets.all(isGrocery ? 6 : 0),

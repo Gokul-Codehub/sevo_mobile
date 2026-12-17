@@ -690,11 +690,11 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
   /// back to the last-known fix instead of failing. (See quickDevicePosition.)
   Future<Position> _fastPosition({required bool fresh}) => quickDevicePosition(
         // The explicit button accepts a fix up to 2 minutes old (the phone has not gone anywhere); a quiet launch 20.
-        maxLastKnownAge: fresh ? const Duration(minutes: 2) : const Duration(minutes: 20),
-        balancedWait: Duration(seconds: fresh ? 4 : 5),
+        maxLastKnownAge: fresh ? const Duration(minutes: 10) : const Duration(minutes: 30),
+        balancedWait: Duration(milliseconds: fresh ? 2500 : 3500),
         // Only the explicit button falls back to a cold high-accuracy GPS read; a quiet launch never waits for it.
         allowPrecise: fresh,
-        preciseWait: const Duration(seconds: 6),
+        preciseWait: const Duration(seconds: 5),
       );
 
   /// Names a point (reverse geocoding is best effort and bounded; the coordinates are always real).
@@ -744,7 +744,7 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
       if (waitForName) {
         // The street name never holds the customer up for long: after 2.5 s the coordinates are used and the name
         // is filled in a moment later (see detectAndSetCurrentLocation).
-        final named = await _nameFor(lat, lng).timeout(const Duration(milliseconds: 2500), onTimeout: () => null);
+        final named = await _nameFor(lat, lng).timeout(const Duration(milliseconds: 900), onTimeout: () => null);
         return CustomerLocationState(
           address: named?.address ?? 'Current location',
           pincode: named?.pincode ?? '',
@@ -808,6 +808,36 @@ class CustomerLocationNotifier extends StateNotifier<CustomerLocationState> {
     } catch (_) {
       // Keep whatever is remembered; never substitute fake coordinates.
     }
+  }
+
+  /// True when the phone's location is switched on AND the app already has permission: the quiet launch can then read
+  /// the position without asking anything. Never shows a dialog.
+  static Future<bool> deviceLocationReady() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return false;
+      final permission = await Geolocator.checkPermission();
+      return permission == LocationPermission.always || permission == LocationPermission.whileInUse;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A quiet read of the phone's position for an ordinary launch (no dialogs, no state change); null when it is not
+  /// available right now. The caller decides whether to use it (see AppAccessGate).
+  Future<CustomerLocationState?> readLiveQuietly() async {
+    await _ready;
+    if (!await deviceLocationReady()) return null;
+    try {
+      return await _readPosition(fresh: false, waitForName: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Makes a position from [readLiveQuietly] the browsing location (and fills in its street name a moment later).
+  void adoptLive(CustomerLocationState fix) {
+    _set(fix);
+    if (fix.latitude != null && fix.longitude != null) _nameLater(fix.latitude!, fix.longitude!);
   }
 
   /// "Use current location": the explicit action. Turns the phone's location on (in-app prompt), asks for the

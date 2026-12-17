@@ -776,6 +776,11 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
 
     final theme = Theme.of(context);
 
+    // The service highlighted in the left rail (null on "All"); the header names it.
+    final activeSubcategory = _selectedSubcategorySlug == null
+        ? null
+        : subcategories.where((s) => s.slug == _selectedSubcategorySlug).firstOrNull;
+
     AppLogger.d('[DEBUG-SCREEN]',
         'CategoryDetailScreen BUILD: categorySlug=${widget.categorySlug}, resolvedId=$resolvedCategoryId, subcategories=${subcategories.length}, services=${servicesAsync.asData?.value.length}');
 
@@ -807,7 +812,7 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              currentCategory?.name ?? '',
+              activeSubcategory?.name ?? currentCategory?.name ?? '',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(
@@ -817,7 +822,11 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
             ),
             if (currentCategory != null)
               Text(
-                _heroCopyFor(currentCategory.slug, currentCategory.name).tagline,
+                // With a service picked in the rail the title names it (like Groceries), and this line
+                // keeps the category it belongs to; on "All" it is the category's tagline as before.
+                activeSubcategory != null
+                    ? currentCategory.name
+                    : _heroCopyFor(currentCategory.slug, currentCategory.name).tagline,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(

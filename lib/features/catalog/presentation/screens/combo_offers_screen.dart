@@ -60,7 +60,7 @@ class ComboOffersScreen extends ConsumerWidget {
                   (constraints.maxWidth - pad * 2 - gap * (cols - 1)) / cols;
               // Fixed row height built from the card's parts (header + photo +
               // info panel) so it can never overflow.
-              final cellHeight = cellWidth + 140;
+              final cellHeight = cellWidth + 154;
               return GridView.builder(
                 padding: const EdgeInsets.fromLTRB(pad, 12, pad, 110),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

@@ -1,9 +1,11 @@
+import '../../../../shared/utils/address_text.dart';
 import '../../../orders/presentation/buy_it_again_strip.dart';
 import '../../../auth/domain/auth_return.dart';
 import 'dart:math' as math;
 import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
@@ -20,7 +22,6 @@ import '../../../orders/presentation/payment_progress_overlay.dart';
 import '../../../../core/errors/api_error.dart';
 import '../../../../core/errors/error_manager.dart';
 import '../../../../core/utils/image_url_helper.dart';
-import '../../../../core/utils/location_gate.dart';
 import '../../../../routing/app_router.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/app_toast.dart';
@@ -89,6 +90,10 @@ class GroceryCartScreen extends ConsumerStatefulWidget {
 
 class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
   List<PromoOffer> _lastOffers = const [];
+  /// The server's free-delivery threshold, kept between quotes so the free-delivery card does not blink away while a new
+  /// quote loads.
+  Decimal? _lastFreeThreshold;
+  Decimal? _lastPaidFee; // last non-zero delivery fee from a settled quote
   String _lastQuoteState = '';
   // Scroll target for "choose a delivery slot first" - see revealField().
   final _slotCardKey = GlobalKey(debugLabel: 'deliverySlot');
@@ -408,12 +413,8 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
   @override
   void initState() {
     super.initState();
-    // Added 2026-09-19: prompt to turn on device location right as the
-    // customer opens their grocery cart/checkout — see
-    // location_gate.dart's doc comment.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ensureLocationEnabled(context);
-    });
+    // No "Turn on Location" popup here any more: the cart already shows the delivery address (chosen when the
+    // customer set up the app and shown at the top), so the popup only interrupted checkout every time GPS was off.
     // Fixed 2026-10-06 ("set the minimum order in the admin page it does
     // not change the visual in the cart and it does not perform as per
     // the setting"): PricingConfigNotifier only ever fetches the live
@@ -1094,8 +1095,21 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     }
     // Kept between quotes, so the offer card (and its counting numbers) stays on screen while a new quote loads.
     if (deliveryQuote != null) _lastOffers = deliveryQuote.offers;
+    if (deliveryQuote != null && deliveryQuote.pricingError.isEmpty && deliveryQuote.freeDeliveryThreshold != null) {
+      _lastFreeThreshold = deliveryQuote.freeDeliveryThreshold;
+    }
     final promoOffers = deliveryQuote?.offers ?? _lastOffers;
-    _mktDeliveryFee = (mkt && !_isTakeaway) ? (deliveryQuote?.deliveryFee ?? Decimal.zero) : Decimal.zero;
+    var quotedFee = deliveryQuote?.deliveryFee ?? Decimal.zero;
+    if (deliveryQuote != null && !(deliveryQuoteAsync?.isLoading ?? false) && quotedFee > Decimal.zero) _lastPaidFee = quotedFee;
+    if (deliveryQuote != null && (deliveryQuoteAsync?.isLoading ?? false)) {
+      // The quote on screen belongs to the PREVIOUS cart. Re-apply the free-delivery rule to today's subtotal so the
+      // total doesn't dip to "free delivery" (or back) for a moment while the new quote loads.
+      final th = deliveryQuote.freeDeliveryThreshold ?? _lastFreeThreshold;
+      if (th != null && th > Decimal.zero) {
+        quotedFee = cartSummary.subtotal >= th ? Decimal.zero : (_lastPaidFee ?? quotedFee);
+      }
+    }
+    _mktDeliveryFee = (mkt && !_isTakeaway) ? quotedFee : Decimal.zero;
     final String mktDeliveryLabel;
     if (deliveryAddress == null || deliveryAddress.latitude == null || deliveryAddress.longitude == null) {
       mktDeliveryLabel = 'Choose a location';
@@ -1252,10 +1266,10 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
             }
           },
         ),
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               'My Cart',
               style: TextStyle(
                 fontSize: 15,
@@ -1263,14 +1277,39 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                 color: AppColors.textPrimary,
               ),
             ),
-            Text(
-              'Hosur Express Delivery',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
-              ),
-            ),
+            // Where this order is going - the place chosen when the app was opened (or the saved address picked since).
+            // Tap to change it; checkout also asks the customer to confirm it before anything is placed.
+            _isTakeaway
+                ? const Text(
+                    'Take Away',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                  )
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => (savedAddress == null)
+                        ? _openConfirmLocationSheet(context)
+                        : _openAddressSheet(context, addresses),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.location_on_rounded, size: 12, color: AppColors.groceryGreen),
+                        const SizedBox(width: 2),
+                        Flexible(
+                          child: Text(
+                            _cartLocationText(activeAddress, ref.watch(deliveryPointProvider).label),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: AppColors.textSecondary),
+                      ],
+                    ),
+                  ),
           ],
         ),
         actions: [
@@ -1311,7 +1350,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 128),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1348,92 +1387,12 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
               _buildTakeawayCard(),
               const SizedBox(height: 14),
             ] else ...[
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.green900.withValues(alpha: 0.06),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                      color: AppColors.swatchE8EDF7,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.location_on_rounded,
-                      size: 20,
-                      color: AppColors.groceryGreen,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          activeAddress == null
-                              ? 'Confirm your delivery location'
-                              : activeAddress.id == 0
-                                  ? 'Delivering to your current location'
-                                  : 'Delivering to ${activeAddress.addressType}',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          activeAddress?.formattedAddress ??
-                              (liveLoc.hasLocation && liveLoc.address.isNotEmpty
-                                  ? '${liveLoc.address} - not confirmed yet'
-                                  : 'No delivery location set'),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.textSecondary,
-                            height: 1.3,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () => (savedAddress == null)
-                        ? _openConfirmLocationSheet(context)
-                        : _openAddressSheet(context, addresses),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.groceryGreen,
-                      backgroundColor: AppColors.swatchEEF1F7,
-                      side: const BorderSide(color: Color(0xFFDDE3ED)),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                      minimumSize: const Size(0, 34),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                    ),
-                    child: Text(
-                      activeAddress == null ? 'Confirm' : 'Change',
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
+            // The delivery address card used to sit here. The location now shows under "My Cart" (tap to change) and
+            // checkout asks to confirm it, so this spot shows how close the cart is to free delivery instead.
+            if (mkt && _lastFreeThreshold != null && _lastFreeThreshold! > Decimal.zero) ...[
+              _FreeDeliveryNudge(subtotal: cartSummary.subtotal, threshold: _lastFreeThreshold!),
+              const SizedBox(height: 14),
+            ],
             ],
 
             // ── Free Delivery Incentive Card ────────────────────────────────
@@ -1558,6 +1517,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: BounceOnChange(
+                            alignment: Alignment.centerLeft,
                             value: cartSummary.itemCount,
                             child: Text(
                               'Cart Items (${cartSummary.itemCount})',
@@ -1893,8 +1853,9 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                                     // quantity of an already-in-cart item
                                     // is still adding to the cart — it just
                                     // didn't have its own confirmation yet.
-                                    AppToast.addedToCart(
-                                        context, item.service.title);
+                                    // Already on the cart: the quantity and total update in place, so a haptic
+                                    // replaces the 'added to cart / View cart' banner that covered the header.
+                                    HapticFeedback.selectionClick();
                                   },
                                   borderRadius: const BorderRadius.horizontal(
                                     right: Radius.circular(20),
@@ -2236,6 +2197,20 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     context.go(AppRoutes.home);
   }
 
+  /// The line under "My Cart": the delivery place, e.g. "Home · warehouse, Hosur, Tamil Nadu - 635109".
+  String _cartLocationText(Address? address, String pointLabel) {
+    if (address != null) {
+      final full = address.formattedAddress.trim();
+      if (address.id == 0) return full.isNotEmpty ? compactAddress(full) : 'Current location';
+      final type = address.addressType.trim();
+      final label = type.isEmpty ? '' : '${type[0].toUpperCase()}${type.substring(1).toLowerCase()}';
+      if (full.isEmpty) return label.isEmpty ? 'Delivery location' : label;
+      final shortFull = compactAddress(full, maxParts: 2);
+      return label.isEmpty ? shortFull : '$label · $shortFull';
+    }
+    return pointLabel.trim().isNotEmpty ? compactAddress(pointLabel, maxParts: 2) : 'Choose delivery location';
+  }
+
   Future<void> _openAddressSheet(BuildContext context, List<Address> addresses) {
     return showModalBottomSheet<void>(
       useRootNavigator: true,
@@ -2315,7 +2290,8 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     // Slots of the warehouse the cart's products ship from (same rule as the web cart). Looked up from the
     // product when the cart line does not carry it (items saved before the app recorded it).
     final warehouseAsync = ref.watch(cartWarehouseIdProvider);
-    if (warehouseAsync.isLoading) {
+    // Spinner only the very first time; on later cart changes keep showing the card with the last known warehouse.
+    if (warehouseAsync.isLoading && !warehouseAsync.hasValue) {
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),

@@ -54,6 +54,8 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
       final uri = Uri.parse('${Env.wsBaseUrl}/orders/').replace(queryParameters: {'token': token});
       final channel = WebSocketChannel.connect(uri);
       _channel = channel;
+      // A refused / non-upgraded connection fails `ready`; without a handler that surfaced as an uncaught error.
+      channel.ready.then((_) {}, onError: (_) {});
       _sub = channel.stream.listen(
         _onMessage,
         onError: (_) => _scheduleReconnect(),

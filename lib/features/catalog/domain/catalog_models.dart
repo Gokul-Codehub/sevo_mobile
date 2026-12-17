@@ -4,6 +4,11 @@ import 'package:equatable/equatable.dart';
 import '../../../core/network/response_normalizer.dart';
 import '../../../core/utils/image_url_helper.dart';
 
+/// Whether service cards / service pages show the "90 mins" / "1.5 hrs" duration. Turned off on request;
+/// set to true to bring it back everywhere at once.
+const bool kShowServiceDuration = false;
+
+
 /// Subcategory model under a primary category.
 class Subcategory extends Equatable {
   const Subcategory({

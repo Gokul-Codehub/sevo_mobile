@@ -709,7 +709,7 @@ class _ComboOffers extends ConsumerWidget {
 
   final StudioSection section;
 
-  static const double _extra = 140; // the card's info panel under its square-ish photo (same rule as the full page)
+  static const double _extra = 154; // the card's info panel under its square-ish photo (same rule as the full page)
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

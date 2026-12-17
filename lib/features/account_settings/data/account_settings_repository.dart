@@ -206,8 +206,45 @@ class AccountSettingsRepository {
     }
   }
 
+  // Offers switch on when the customer taps "Allow" on the phone's notification prompt (like the big delivery apps), and
+  // they can turn it off in Notification settings at any time. [_offersPendingKey] holds "not yet copied to the account":
+  // a guest allows first and signs in later, and the server's own default for offers is off.
+  static const _offersPendingKey = 'offers_on_allow_pending_v1';
+
+  /// Call once, when the customer has JUST accepted the phone's notification prompt (it was not allowed before).
+  Future<void> offersOnForNewAllow({required bool signedIn}) async {
+    try {
+      await _saveLocal('promotional_offers', true);
+      await _local.write(key: _offersPendingKey, value: '1');
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'account_settings_repository offersOnForNewAllow $e');
+    }
+    if (signedIn) await syncPendingOffers();
+  }
+
+  /// Copies the offers choice made while signed out to the account. Safe to call any time; does nothing when nothing is
+  /// pending, and tries again at the next sign-in if the network fails.
+  Future<void> syncPendingOffers() async {
+    try {
+      if (await _local.read(key: _offersPendingKey) != '1') return;
+      final local = await localPreferences();
+      if (local['promotional_offers'] == true) {
+        await api.patch('/auth/notification-preferences/', data: {'promotional_offers': true});
+      }
+      await _local.delete(key: _offersPendingKey);
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'account_settings_repository syncPendingOffers $e');
+    }
+  }
+
   Future<bool> setPreference(String field, bool value, {bool signedIn = false}) async {
     await _saveLocal(field, value);
+    // The customer chose for themselves: never overwrite it with the "on when allowed" default again.
+    if (field == 'promotional_offers') {
+      try {
+        await _local.delete(key: _offersPendingKey);
+      } catch (_) {}
+    }
     if (!signedIn) return true;
     try {
       await api.patch('/auth/notification-preferences/', data: {field: value});

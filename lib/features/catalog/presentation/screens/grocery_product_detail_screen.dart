@@ -18,6 +18,7 @@ import '../../data/recipe_models.dart';
 import '../../domain/catalog_models.dart';
 import '../../domain/catalog_providers.dart';
 import '../widgets/product_card.dart';
+import '../widgets/product_suggestions.dart';
 import '../widgets/notify_me_button.dart';
 import '../widgets/product_reviews_section.dart';
 import '../../../../core/navigation/safe_back.dart';
@@ -532,7 +533,10 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
                           const SizedBox(height: 20),
                           const Divider(height: 1, thickness: 1, color: Color(0xFFEEF1EF)),
                           const SizedBox(height: 20),
-                          _ProductAboutSection(text: effectiveDescription!.trim()),
+                          _AboutItemTeaser(
+                            text: effectiveDescription!.trim(),
+                            onSeeDetails: () => _showAboutSheet(context, product, effectiveDescription!.trim(), galleryUrls),
+                          ),
                         ],
 
                         // Recipes & Meal Ideas — only when the seller enabled it
@@ -548,7 +552,21 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
                           ProductReviewsSection(productId: reviewProductId),
                         ],
 
-                        if (relatedAsync != null) ...[
+                        if (sellerHubId != null) ...[
+                          // Marketplace products: siblings first, then the same brand / seller, then the parent category.
+                          if (activeSource != null) ...[
+                            const SizedBox(height: 26),
+                            const _SectionHeading('You may also like'),
+                            const SizedBox(height: 12),
+                            ProductSuggestionsGrid(
+                              suggestionKey: (
+                                productId: product.id,
+                                categoryId: activeSource.categoryId,
+                                brand: (activeSource.brand ?? '').trim(),
+                              ),
+                            ),
+                          ],
+                        ] else if (relatedAsync != null) ...[
                           const SizedBox(height: 26),
                           const _SectionHeading('Similar Products'),
                           const SizedBox(height: 12),
@@ -590,9 +608,10 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
 /// shown in a lighter/regular weight — added 2026-10-08 per feedback that
 /// the flat text lost that label/value structure entirely.
 class _ProductAboutSection extends StatelessWidget {
-  const _ProductAboutSection({required this.text});
+  const _ProductAboutSection({required this.text, this.showHeading = true});
 
   final String text;
+  final bool showHeading;
 
   static const Set<String> _knownLabels = {
     'health benefits',
@@ -634,7 +653,7 @@ class _ProductAboutSection extends StatelessWidget {
   static bool _isLabelLine(String line) => _knownLabels.contains(_norm(line));
 
   /// "Brand: Femi9" - a label with its value.
-  static final RegExp _leadIn = RegExp(r'^([A-Za-z][A-Za-z0-9 &/()\-]{1,40}):\s+(.+)$');
+  static final RegExp _leadIn = RegExp(r'^([A-Za-z][A-Za-z0-9 &/().,\-]{1,40}):\s+(.+)$');
   static final RegExp _bullet = RegExp(r'^[-•*]\s+(.+)$');
   static final RegExp _numbered = RegExp(r'^(\d{1,2})[.)]\s+(.+)$');
 
@@ -710,16 +729,33 @@ class _ProductAboutSection extends StatelessWidget {
         ]),
       );
 
+  /// "Label: value" as a small grey label with the value under it - reads cleanly for both short values ("India") and
+  /// long ones (a company address) and lines up on one left edge.
   Widget _leadRow(String lead, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _marker(Icons.circle, _gpGreen),
-          Expanded(
-            child: Text.rich(TextSpan(children: [
-              TextSpan(text: '$lead: ', style: _strong),
-              TextSpan(text: value, style: _body),
-            ])),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+            lead.toUpperCase(),
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textHint, height: 1.3),
           ),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary, height: 1.45)),
+        ]),
+      );
+
+  /// A short title-like line inside a section ("Flavour", "Seller Details"): shown as a small green sub-heading.
+  static bool _isSubheading(String l) {
+    if (l.length > 26 || RegExp(r'[.:;,!?\d]').hasMatch(l)) return false;
+    final words = l.split(RegExp(r'\s+'));
+    return words.length <= 3 && words.every((w) => w.isNotEmpty && w[0] == w[0].toUpperCase());
+  }
+
+  Widget _subheading(String l) => Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: Row(children: [
+          Container(width: 3, height: 12, decoration: BoxDecoration(color: _gpGreen, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 7),
+          Text(l, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _gpGreen, letterSpacing: 0.2)),
         ]),
       );
 
@@ -763,15 +799,17 @@ class _ProductAboutSection extends StatelessWidget {
           _bulletRow(l, safety: safety)
         else if (_leadIn.hasMatch(l))
           _leadRow(_leadIn.firstMatch(l)!.group(1)!, _leadIn.firstMatch(l)!.group(2)!)
+        else if (body.length > 1 && _isSubheading(l))
+          _subheading(l)
         else
-          Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Text(l, style: _body)),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(l, style: _body)),
     ]);
   }
 
   Widget _card({required IconData icon, required String title, required Widget child}) => Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
           color: const Color(0xFFF6F9F7),
           borderRadius: BorderRadius.circular(14),
@@ -788,7 +826,9 @@ class _ProductAboutSection extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(child: Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary))),
           ]),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFE4ECE7)),
+          const SizedBox(height: 6),
           child,
         ]),
       );
@@ -831,8 +871,10 @@ class _ProductAboutSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _SectionHeading('About this item'),
-          const SizedBox(height: 12),
+          if (showHeading) ...[
+            const _SectionHeading('About this item'),
+            const SizedBox(height: 12),
+          ],
           if (intro.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/api_error.dart';
 import '../../../core/storage/secure_storage.dart';
+import '../../auth/domain/auth_notifier.dart' show currentUserProvider;
 import '../../booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
 import '../../logistics/domain/logistics_providers.dart' show customerLocationProvider;
 import '../data/address_repository.dart';
@@ -117,7 +118,55 @@ class AddressListNotifier extends AsyncNotifier<List<Address>> {
       ref.read(secureStorageProvider).setSelectedAddressJson(jsonEncode({'id': next?.id})).catchError((_) {});
       _rememberPlace(next);
     });
+    // Keep a copy of the list on the phone after every change, so the next launch can show it at once.
+    ref.listenSelf((prev, next) {
+      final list = next.valueOrNull;
+      if (list != null && !next.isLoading) _writeCache(list);
+    });
+    // Like Blinkit / Swiggy: show the copy from the phone immediately and refresh from the server in the background,
+    // instead of making the customer wait for the network (3-5 s on a slow connection) every launch.
+    final cached = await _readCache();
+    if (cached != null) {
+      _autoSelect(cached);
+      unawaited(Future<void>.delayed(const Duration(milliseconds: 50), () async {
+        try {
+          await refreshQuietly();
+        } catch (e) {
+          AppLogger.d('[SWALLOWED]', 'address_notifier background refresh $e'); // the copy on screen stays
+        }
+      }));
+      return cached;
+    }
     return _fetchAddresses();
+  }
+
+  String get _cacheOwner => (ref.read(currentUserProvider)?.id ?? '').toString();
+
+  Future<List<Address>?> _readCache() async {
+    try {
+      final owner = _cacheOwner;
+      if (owner.isEmpty) return null;
+      final raw = await ref.read(secureStorageProvider).getAddressesCacheJson();
+      if (raw == null || raw.isEmpty) return null;
+      final m = jsonDecode(raw);
+      if (m is! Map || m['owner'].toString() != owner || m['items'] is! List) return null; // another account's copy
+      final list = [for (final e in m['items'] as List) if (e is Map) Address.fromJson(Map<String, dynamic>.from(e))];
+      return list.isEmpty ? null : list;
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'address_notifier cache read $e');
+      return null;
+    }
+  }
+
+  void _writeCache(List<Address> list) {
+    final owner = _cacheOwner;
+    if (owner.isEmpty) return;
+    try {
+      final json = jsonEncode({'owner': owner, 'items': [for (final a in list) a.toJson()]});
+      unawaited(ref.read(secureStorageProvider).setAddressesCacheJson(json).catchError((_) {}));
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'address_notifier cache write $e');
+    }
   }
 
   AddressRepository get _repo => ref.read(addressRepositoryProvider);
@@ -142,26 +191,30 @@ class AddressListNotifier extends AsyncNotifier<List<Address>> {
     final result = await _repo.getAddresses();
     return switch (result) {
       Success(:final data) => () {
-          if (data.isNotEmpty) {
-            Future.microtask(() async {
-              final currentSelected = ref.read(selectedAddressProvider);
-              if (currentSelected != null && data.any((a) => a.id == currentSelected.id)) return;
-              // Like Swiggy / Zomato: start from what the customer used last, not always the default.
-              String? raw;
-              try {
-                raw = await ref.read(secureStorageProvider).getSelectedAddressJson();
-              } catch (e) {
-                AppLogger.d('[SWALLOWED]', 'address_notifier:152 $e'); // best-effort; logged in debug builds only
-              }
-              if (ref.read(selectedAddressProvider) != null) return; // chosen while we were reading
-              final start = startingAddress(data, parseLastDeliveryChoice(raw));
-              if (start != null) ref.read(selectedAddressProvider.notifier).state = start;
-            });
-          }
+          _autoSelect(data);
           return data;
         }(),
       Failure(:final error) => throw error,
     };
+  }
+
+  /// Picks the address to start with (see [startingAddress]) once a list is known, unless one is already in use.
+  void _autoSelect(List<Address> data) {
+    if (data.isEmpty) return;
+    Future.microtask(() async {
+      final currentSelected = ref.read(selectedAddressProvider);
+      if (currentSelected != null && data.any((a) => a.id == currentSelected.id)) return;
+      // Like Swiggy / Zomato: start from what the customer used last, not always the default.
+      String? raw;
+      try {
+        raw = await ref.read(secureStorageProvider).getSelectedAddressJson();
+      } catch (e) {
+        AppLogger.d('[SWALLOWED]', 'address_notifier:152 $e'); // best-effort; logged in debug builds only
+      }
+      if (ref.read(selectedAddressProvider) != null) return; // chosen while we were reading
+      final start = startingAddress(data, parseLastDeliveryChoice(raw));
+      if (start != null) ref.read(selectedAddressProvider.notifier).state = start;
+    });
   }
 
   // ── Refresh list ──────────────────────────────────────────────────────────

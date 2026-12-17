@@ -1,3 +1,4 @@
+import '../../../../shared/utils/address_text.dart';
 import '../../../../core/utils/restart_widget.dart';
 import '../../../../core/refresh/refresh_runner.dart';
 import '../../data/home_studio_repository.dart';
@@ -9,6 +10,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -102,6 +105,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// paint so the initial load isn't delayed by a fade.
   bool _animateModeContent = false;
 
+  /// How far the page has scrolled, for the header colour wash. A ValueNotifier fed from scroll notifications (never from
+  /// the ScrollController itself: it notifies in the middle of layout, and rebuilding from there threw
+  /// "dirty widget in the wrong build scope" / "debugNeedsLayout is not true").
+  final ValueNotifier<double> _washOffset = ValueNotifier<double>(0);
+
+  void _setWashOffset(double v) {
+    if ((v - _washOffset.value).abs() < 0.5) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _washOffset.value = v;
+      });
+    } else {
+      _washOffset.value = v;
+    }
+  }
+
   /// Drives the sticky header: 0 while the page's own header (mode cards,
   /// search bar, categories) is still on screen, easing to 1 as it scrolls
   /// away — at which point a compact copy of the three is pinned at the top.
@@ -162,8 +181,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   // Layout of the header block: tabs (84) + two 10 px gaps + the search bar row (2 + 48 + 8).
   static const _searchBottomInHeader = 84.0 + 10 + 10 + 58;
 
+  bool _scrollSyncQueued = false;
+
   void _onScroll() {
     if (!_scroll.hasClients) return;
+    // The controller also notifies while the page is being laid out (content size changed, offset clamped). Writing
+    // a notifier then rebuilds widgets mid-layout -> "dirty widget in wrong build scope" / "_dependents.isEmpty".
+    // So during layout/build the sync is pushed to after the frame.
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks || phase == SchedulerPhase.midFrameMicrotasks) {
+      if (_scrollSyncQueued) return;
+      _scrollSyncQueued = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _scrollSyncQueued = false;
+        if (mounted) _onScroll();
+      });
+      return;
+    }
     final far = _scroll.offset > 900;
     if (far != _showBackToTop.value) _showBackToTop.value = far;
     // [_collapse] holds the on-screen y of the page's search bar bottom. The sticky header slides in exactly as that
@@ -257,6 +291,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _savedMode = _modeOnScreen; // not ref: Riverpod forbids ref in dispose()
     }
     _scroll.dispose();
+    _washOffset.dispose();
     _collapse.dispose();
     _showBackToTop.dispose();
     super.dispose();
@@ -506,7 +541,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             // when greetingText is empty — the gradient just fades a little
             // lower than before.
             height: 340,
-            child: TweenAnimationBuilder<Color?>(
+            // The colour wash belongs to the top of the page: it moves up with the content instead of staying fixed behind
+            // it. Fixed, it showed as a colour band behind every section that scrolled through it.
+            child: ValueListenableBuilder<double>(
+              valueListenable: _washOffset,
+              child: TweenAnimationBuilder<Color?>(
               tween: ColorTween(end: flowTheme.gradientTop),
               duration: const Duration(milliseconds: 380),
               curve: Curves.easeInOutCubic,
@@ -528,6 +567,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 );
               },
             ),
+              builder: (context, offset, wash) {
+                return Transform.translate(offset: Offset(0, -offset.clamp(0.0, 400.0).toDouble()), child: wash);
+              },
+            ),
           ),
           SafeArea(
             child: Listener(
@@ -543,12 +586,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               // thresholds so micro direction changes don't flicker the bar.
               // Idle / touch pause reveals it again; AppShell animates.
               onNotification: (notification) {
+                if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
+                  _setWashOffset(notification.metrics.pixels);
+                }
                 _onHomeNavScroll(notification);
                 return false;
               },
               child: RefreshIndicator(
               key: _refreshKey,
               color: flowTheme.accent,
+              // A white disc with a soft shadow sits clearly on the coloured header while pulling, and
+              // the spinner takes the mode's colour.
+              backgroundColor: Colors.white,
+              strokeWidth: 2.8,
+              displacement: 48,
+              elevation: 4,
               // Added 2026-09-19, REDONE same day per explicit feedback
               // ("it supposed to be the reloading stating showing in
               // skeleton reload... after user swipe down") — an earlier
@@ -559,9 +611,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               // each section's own loading state (shimmer skeleton below,
               // or a spinner where a skeleton doesn't fit the shape) shows
               // during that window, then reveals the refreshed content.
-              onRefresh: () => _refreshHome(
-                flowMode == HomeFlowMode.groceries ? 'grocery_home' : 'services_home',
-              ),
+              onRefresh: () {
+                HapticFeedback.lightImpact();
+                return _refreshHome(
+                  flowMode == HomeFlowMode.groceries ? 'grocery_home' : 'services_home',
+                );
+              },
               child: CustomScrollView(
           controller: _scroll,
           // Start loading sections about one screen ahead of the scroll position, so they are ready as they arrive.
@@ -656,7 +711,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ),
                               Text(
                                 displayLocation.isNotEmpty
-                                    ? displayLocation
+                                    ? compactAddress(displayLocation)
                                     : 'Select delivery address',
                                 style: TextStyle(
                                   fontSize: 12,

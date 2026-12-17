@@ -13,6 +13,7 @@ import '../../../../shared/widgets/banner_media.dart';
 import '../../../addresses/domain/address_notifier.dart';
 import '../../../catalog/domain/catalog_providers.dart';
 import '../../../coverage/domain/location_settle.dart';
+import '../../../coverage/presentation/app_access_gate.dart' show launchDeviceLocationReadyProvider;
 import '../../../home/data/home_studio_repository.dart';
 import '../../../home/data/homepage_repository.dart';
 import '../widgets/sevoniq_splash.dart';
@@ -75,6 +76,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     ref.read(addressListProvider);
     // Work out the delivery location while the splash plays, so Home opens with it already known.
     ref.read(appLocationSettledProvider);
+    ref.read(launchDeviceLocationReadyProvider);
 
     // Hold for the data the page Home opens on (Groceries) needs. Services keeps loading in the background.
     // Home's data and the delivery location are awaited TOGETHER (they used to be one after the other: up to 3.8 s +
@@ -85,6 +87,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         ref.read(categoriesProvider.future),
         ref.read(homeStudioPageProvider('grocery_home').future),
         ref.read(appLocationSettledProvider.future),
+        // Whether the phone's location is on and allowed: lets Home and the location pop-up appear together.
+        ref.read(launchDeviceLocationReadyProvider.future),
       ]).timeout(_dataWait);
     } catch (e) {
       AppLogger.d('[SWALLOWED]', 'splash_screen:83 $e'); // best-effort; logged in debug builds only

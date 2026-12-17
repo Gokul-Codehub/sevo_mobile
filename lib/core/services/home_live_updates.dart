@@ -43,7 +43,7 @@ class HomeLiveUpdates {
       final uri = Uri.parse('${Env.wsBaseUrl}/home/');
       _channel = WebSocketChannel.connect(uri);
       // A successful handshake resets the back-off (a quiet but healthy socket gets no message to do it).
-      _channel!.ready.then((_) => _attempts = 0, onError: (_) {});
+      _channel!.ready.then((_) { _attempts = 0; }, onError: (_) {});
       _sub = _channel!.stream.listen(
         (raw) {
           _attempts = 0;

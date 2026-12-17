@@ -135,13 +135,13 @@ class AppRemoteImage extends StatelessWidget {
 
     // The server sent no image at all (any URL tried below is only a stock
     // fallback): if that fallback fails too, the placeholder icon is right.
-    final serverSentNothing = ((imageUrl ?? rawPath) ?? '').trim().isEmpty;
+
 
     if (resolvedUrl == null || resolvedUrl.isEmpty) {
       // The server returned no image at all: only now is the placeholder icon shown.
       imageContent = _buildPlaceholder();
     } else if (_isKnownBad(resolvedUrl)) {
-      imageContent = serverSentNothing ? _buildPlaceholder() : _buildSkeleton();
+      imageContent = _buildPlaceholder();
     } else {
       // Fixed 2026-09-18 (performance pass, "the application is getting
       // lag"): without memCacheWidth/memCacheHeight, CachedNetworkImage
@@ -176,7 +176,7 @@ class AppRemoteImage extends StatelessWidget {
         memCacheWidth: targetCacheWidth,
         memCacheHeight: targetCacheHeight,
         fadeInDuration: const Duration(milliseconds: 120),
-        placeholder: (context, url) => ShimmerBox(
+        placeholder: (context, url) => fallbackWidget ?? ShimmerBox(
           width: width,
           height: height,
           borderRadius: 0,
@@ -189,9 +189,8 @@ class AppRemoteImage extends StatelessWidget {
             debugPrint('  -> Using semantic placeholder (will retry after ${_failureCooldown.inSeconds}s)');
           }
           _recentlyFailedUrls[url] = DateTime.now();
-          // A bad response keeps the plain skeleton; the icon is only for
-          // items the server sent no image for.
-          return serverSentNothing ? _buildPlaceholder() : _buildSkeleton();
+          // A picture that cannot be loaded (bad link, server error) shows the default icon, same as no picture.
+          return _buildPlaceholder();
         },
       );
     }

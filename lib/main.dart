@@ -83,7 +83,13 @@ void _installDiagnosticErrorHandlers() {
 
   FlutterError.onError = (FlutterErrorDetails details) {
     AppLogger.d('[P0-CRASH]', 'FlutterError: ${details.exceptionAsString()}');
-    FlutterError.presentError(details);
+    if (kDebugMode) {
+      // Flutter prints only the FIRST of a burst of errors in full and then just "Another exception was thrown".
+      // In debug, print every one in full (message, the widget that failed, stack) so a red box can be traced.
+      FlutterError.dumpErrorToConsole(details, forceReport: true);
+    } else {
+      FlutterError.presentError(details);
+    }
   };
 
   PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {

@@ -9,10 +9,12 @@ import '../../../core/errors/api_error.dart';
 import '../../../core/push/launch_gate.dart';
 import '../../../core/utils/location_gate.dart' show useCurrentLocationWithHelp;
 import '../../../shared/theme/app_colors.dart';
+import '../../../shared/widgets/common_widgets.dart' show ShimmerBox;
 import '../../addresses/domain/address_models.dart' show Address;
 import '../../addresses/domain/address_notifier.dart' show addressListProvider, chooseDeliveryAddress;
 import '../../booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
-import '../../addresses/presentation/widgets/location_sheet.dart';
+import '../../logistics/domain/logistics_providers.dart' show customerLocationProvider;
+import 'inline_location_search.dart';
 import '../../auth/domain/auth_notifier.dart';
 import '../../catalog/data/marketplace_catalog_repository.dart';
 import '../data/coverage_repository.dart';
@@ -44,6 +46,10 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
   bool _checkTimedOut = false;
   bool _finished = false;
   bool _locating = false;
+
+  /// The search bar is in use: the pop-up shows only the bar and its results.
+  bool _searchActive = false;
+  final GlobalKey _searchKey = GlobalKey();
   String? _locateError;
   Timer? _checkTimer;
 
@@ -101,12 +107,14 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
   /// just logged in is still asked to select or confirm the delivery location.
   void _openLogin() => GoRouter.of(context).push('/login');
 
-  Future<void> _enterManually() async {
-    final before = ref.read(deliveryPointProvider).key;
-    final picked = await showLocationSheet(context);
+  /// A place picked from the search bar: it becomes the delivery place and its coverage is checked, as before.
+  Future<void> _pickedFromSearch(String label, String pincode, double lat, double lng) async {
+    ref.read(customerLocationProvider.notifier).setManualLocation(label, pincode, latitude: lat, longitude: lng);
+    await chooseDeliveryAddress(ref, null); // a chosen place replaces the saved address
     if (!mounted) return;
-    final after = ref.read(deliveryPointProvider);
-    if (picked == true || (after.label.isNotEmpty && after.key != before)) _markActed();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _searchActive = false);
+    _markActed();
   }
 
   Future<void> _notifyMe(DeliveryPoint point) async {
@@ -235,12 +243,17 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
   Widget _chooseCard(DeliveryPoint point, {required bool blocked}) {
     final hasSaved = point.label.isNotEmpty && !blocked;
     final signedIn = ref.watch(isUserAuthenticatedProvider);
-    final addresses = signedIn ? (ref.watch(addressListProvider).valueOrNull ?? const <Address>[]) : const <Address>[];
+    final authLoading = ref.watch(authLoadingProvider); // the stored sign-in is still being read (a split second)
+    final listAsync = signedIn ? ref.watch(addressListProvider) : null;
+    final addresses = listAsync?.valueOrNull ?? const <Address>[];
+    // Skeleton rows while the saved addresses are on their way, instead of nothing (or a wrong "Log in").
+    final loadingAddresses = authLoading || (listAsync != null && listAsync.isLoading && !listAsync.hasValue);
     return Column(
       key: const ValueKey('choose'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!_searchActive)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -263,6 +276,34 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
             _illustration(),
           ],
         ),
+        SizedBox(height: _searchActive ? 4 : 14),
+        // Blinkit style: search for the place right here; the X at the right leaves the search.
+        InlineLocationSearch(
+          key: _searchKey,
+          onActiveChanged: (v) => setState(() => _searchActive = v),
+          onPicked: _pickedFromSearch,
+        ),
+        if (_searchActive)
+          InkWell(
+            onTap: _locating ? null : _useCurrent,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  _locating
+                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF15803D)))
+                      : const Icon(Icons.my_location_rounded, color: Color(0xFF15803D), size: 22),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text('Use current location',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF15803D))),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+                ],
+              ),
+            ),
+          ),
+        if (!_searchActive) ...[
         if (hasSaved) ...[
           const SizedBox(height: 16),
           InkWell(
@@ -293,12 +334,14 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                           decoration: BoxDecoration(color: const Color(0xFFD9F5E3), borderRadius: BorderRadius.circular(20)),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.check_rounded, size: 14, color: Color(0xFF15803D)),
-                              SizedBox(width: 4),
-                              Text('Selected location', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF15803D))),
+                              const Icon(Icons.history_rounded, size: 14, color: Color(0xFF15803D)),
+                              const SizedBox(width: 4),
+                              // The place used last time (kept on the phone / account), so say where it came from.
+                              Text(point.addressId != null ? 'Last used address' : 'Last used · current location',
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF15803D))),
                             ],
                           ),
                         ),
@@ -327,25 +370,24 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
             label: const Text('Use current location', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           ),
         ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 52,
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _ink,
-              side: const BorderSide(color: Color(0xFFD1D5DB)),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            ),
-            onPressed: _locating ? null : _enterManually,
-            icon: const Icon(Icons.edit_outlined, size: 20),
-            label: const Text('Enter location manually', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          ),
-        ),
         if (_locateError != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(_locateError!, style: const TextStyle(fontSize: 12.5, color: AppColors.error, height: 1.35)),
           ),
+        if (loadingAddresses && addresses.isEmpty) ...[
+          const SizedBox(height: 14),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Your saved addresses', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < 2; i++)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: ShimmerBox(height: 56, borderRadius: 14),
+            ),
+        ],
         if (addresses.isNotEmpty) ...[
           const SizedBox(height: 14),
           const Row(
@@ -411,7 +453,7 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
             ),
           ),
         ],
-        if (!signedIn) ...[
+        if (!signedIn && !authLoading) ...[
           const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -428,6 +470,7 @@ class _LocationPopupState extends ConsumerState<LocationPopup> {
               ),
             ],
           ),
+        ],
         ],
       ],
     );

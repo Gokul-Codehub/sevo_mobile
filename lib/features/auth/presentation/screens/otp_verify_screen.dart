@@ -37,37 +37,39 @@ class OtpVerifyScreen extends ConsumerStatefulWidget {
 }
 
 class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
-  final List<TextEditingController> _digitControllers =
-      List.generate(6, (_) => TextEditingController());
-  // Fixed 2026-10-07 ("the clear of a single box also inappropriate"): each
-  // FocusNode now owns an `onKeyEvent` handler (set once, here, since a
-  // FocusNode's key-event callback is fixed at construction and each one
-  // needs to know its own index) instead of the plain `FocusNode()` list
-  // this used to be. See [_handleBackspaceKey] for what it does and why.
-  late final List<FocusNode> _focusNodes = List.generate(
-    6,
-    (index) => FocusNode(onKeyEvent: (node, event) => _handleBackspaceKey(event, index)),
-  );
+  /// One field for the whole code (6 digits). Typing, pasting and SMS autofill all land here.
+  final TextEditingController _code = TextEditingController();
+  final FocusNode _codeFocus = FocusNode();
 
   bool _isLoading = false;
+
+  /// Wrong code / refused sign-in, shown under the boxes (not as a pop-up covering the page).
+  String? _error;
   int _secondsRemaining = 30;
   Timer? _timer;
-  // Guards the programmatic `controller.text = ...` writes in
-  // [_distributePastedDigits] from re-entering [_onDigitChanged] through the
-  // TextEditingController's own change notifications — without this, each
-  // write would be treated as if the user had typed that digit themselves
-  // and would redundantly re-run the focus-advance logic out of order.
-  bool _isDistributingPaste = false;
-
   StreamSubscription<String>? _autofillSub;
 
   @override
   void initState() {
     super.initState();
     _startCountdown();
+    // Open the keyboard once the page has finished sliding in. `autofocus` alone often loses to the page transition
+    // (the previous screen had just dropped its focus), so the keyboard never appeared.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showKeyboard(delay: const Duration(milliseconds: 380)));
     // Fills the boxes by itself when an SMS code reader is connected (see otp_autofill.dart). Until then the
     // stream is empty and the code is typed, pasted, or taken from the keyboard's suggestion.
     _startAutofill();
+  }
+
+  Future<void> _showKeyboard({Duration delay = Duration.zero}) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (!mounted) return;
+    _codeFocus.requestFocus();
+    try {
+      await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    } catch (_) {
+      // best-effort: the field itself still takes focus
+    }
   }
 
   bool get _isSmsChannel => widget.channel == 'phone' || widget.channel == 'sms';
@@ -80,100 +82,27 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
     if (!_isSmsChannel || widget.signup) return;
     _autofillSub = ref.read(otpAutofillProvider).listen().listen((code) {
       if (!mounted || _isLoading || code.length != 6) return;
-      _distributePastedDigits(code, 0);
+      _fillCode(code);
     });
   }
 
-  /// Lets backspace continue walking backward through already-filled boxes
-  /// instead of stalling the moment it reaches one that's already empty.
-  ///
-  /// Fixed 2026-10-07 ("the clear of a single box of a otp also
-  /// inappropriate make it clear"): [onChanged] below only ever fires when a
-  /// box's own text actually changes. Backspacing a box that has a digit
-  /// clears that digit and (correctly) moves focus to the previous box —
-  /// but the previous box's digit is left untouched, so a second backspace
-  /// press on it does nothing visible until it, in turn, has a digit to
-  /// delete. In practice this reads as "backspace doesn't really clear
-  /// things" — the user has to press it once per box just to arrive, then
-  /// again to actually delete, instead of one continuous backspace walking
-  /// all the way back. Catching the backspace key directly, only when the
-  /// CURRENT box is already empty, and using it to clear and refocus the
-  /// PREVIOUS box in the same keystroke fixes that: holding or repeatedly
-  /// pressing backspace now deletes one digit per press with no dead presses
-  /// in between, matching how every native OTP input behaves.
-  KeyEventResult _handleBackspaceKey(KeyEvent event, int index) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.backspace &&
-        _digitControllers[index].text.isEmpty &&
-        index > 0) {
-      _digitControllers[index - 1].clear();
-      _focusNodes[index - 1].requestFocus();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  /// Handles one box's [onChanged] firing, including the multi-digit case.
-  ///
-  /// Fixed 2026-10-07 ("speed otp entry is not allowed"): each box used to
-  /// be capped with `maxLength: 1`, so whenever more than one digit landed
-  /// in a single text-field update — pasting a copied code, or the
-  /// SMS-autofill suggestion Android/iOS show above the keyboard, both of
-  /// which insert the full 6-digit code into whichever box is focused in
-  /// one shot — Flutter's length-limiting formatter silently truncated it
-  /// to just the first digit and discarded the rest. Typing fast enough
-  /// that the OS batches a couple of keystrokes into one update hit the
-  /// same truncation. `maxLength: 1` is gone from the field now (see
-  /// `build()` below); this method does the single-digit-per-box
-  /// enforcement itself, and also recognizes a multi-character update as
-  /// "spread these across the remaining boxes starting here" instead of
-  /// clipping it.
-  void _onDigitChanged(String val, int index) {
-    if (_isDistributingPaste) return;
-    final digits = val.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.length > 1) {
-      _distributePastedDigits(digits, index);
-      return;
-    }
-    if (digits.length != val.length) {
-      // The formatter already strips non-digits before this runs, but a
-      // defensive re-sync keeps the controller's text exactly one digit.
-      _digitControllers[index].text = digits;
-      _digitControllers[index].selection =
-          TextSelection.collapsed(offset: digits.length);
-    }
-    if (digits.isNotEmpty) {
-      if (index < 5) {
-        _focusNodes[index + 1].requestFocus();
-      } else {
-        _focusNodes[index].unfocus();
-        _handleVerify();
-      }
-    } else if (index > 0) {
-      _focusNodes[index - 1].requestFocus();
-    }
+  /// Keeps only digits, clears an old error, and signs in by itself as soon as the sixth digit is in.
+  void _onCodeChanged(String value) {
+    if (_error != null) setState(() => _error = null);
     if (mounted) setState(() {});
+    if (value.length == 6 && !_isLoading) {
+      _codeFocus.unfocus();
+      _handleVerify();
+    }
   }
 
-  /// Spreads a pasted/autofilled multi-digit string across boxes
-  /// `startIndex, startIndex + 1, ...`, landing focus on the next empty box
-  /// (or triggering verification once all 6 are filled).
-  void _distributePastedDigits(String digits, int startIndex) {
-    _isDistributingPaste = true;
-    var filled = 0;
-    for (; filled < digits.length && startIndex + filled < 6; filled++) {
-      final controller = _digitControllers[startIndex + filled];
-      controller.text = digits[filled];
-      controller.selection = const TextSelection.collapsed(offset: 1);
-    }
-    _isDistributingPaste = false;
-    final nextIndex = startIndex + filled;
-    if (nextIndex >= 6) {
-      _focusNodes[5].unfocus();
-      _handleVerify();
-    } else {
-      _focusNodes[nextIndex].requestFocus();
-    }
+  /// A code that arrived by SMS autofill.
+  void _fillCode(String code) {
+    final digits = code.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length != 6) return;
+    _code.text = digits;
+    _code.selection = const TextSelection.collapsed(offset: 6);
+    _onCodeChanged(digits);
   }
 
   void _startCountdown() {
@@ -195,7 +124,7 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   }
 
   String _getOtpCode() {
-    return _digitControllers.map((c) => c.text.trim()).join();
+    return _code.text.trim();
   }
 
   @override
@@ -203,12 +132,8 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
     _timer?.cancel();
     _autofillSub?.cancel();
     ref.read(otpAutofillProvider).stop();
-    for (final c in _digitControllers) {
-      c.dispose();
-    }
-    for (final f in _focusNodes) {
-      f.dispose();
-    }
+    _code.dispose();
+    _codeFocus.dispose();
     super.dispose();
   }
 
@@ -235,7 +160,11 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
     setState(() => _isLoading = false);
 
     if (result.error != null) {
-      AppToast.show(context, result.error!, type: AppToastType.error);
+      // Wrong or expired code: say so under the boxes, empty them and start again from the first one.
+      AppHaptics.light();
+      _code.clear();
+      setState(() => _error = result.error!);
+      _codeFocus.requestFocus();
     } else {
       final user = ref.read(currentUserProvider);
       // Email sign-ins must also give a mobile number (QA CME07 - same rule as
@@ -315,12 +244,8 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
     // themselves, or risked submitting a mix of old-code leftovers and the
     // new code's digits. Clear every box and send focus back to the first
     // one, exactly like a fresh arrival at this screen.
-    for (final c in _digitControllers) {
-      c.clear();
-    }
-    if (_focusNodes.isNotEmpty) {
-      _focusNodes.first.requestFocus();
-    }
+    _code.clear();
+    _codeFocus.requestFocus();
 
     setState(() => _isLoading = true);
 
@@ -335,242 +260,210 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
     setState(() => _isLoading = false);
 
     if (result.error != null) {
-      AppToast.show(context, result.error!, type: AppToastType.error);
+      setState(() => _error = result.error!);
     } else {
+      setState(() => _error = null);
       _startCountdown();
       _startAutofill();
       AppToast.show(context, 'A new code is on its way.', type: AppToastType.success);
     }
   }
 
+  /// The single 6-digit field: big spaced digits, six dots while empty.
+  Widget _codeField() {
+    final hasError = _error != null;
+    final filled = _code.text.isNotEmpty;
+    final Color border = hasError ? AppColors.error : (filled ? AppColors.navy : AppColors.border);
+    return TextFormField(
+      controller: _code,
+      focusNode: _codeFocus,
+      onTap: () => _showKeyboard(),
+      keyboardType: TextInputType.number,
+      textAlign: TextAlign.center,
+      textInputAction: TextInputAction.done,
+      maxLength: 6,
+      maxLengthEnforcement: MaxLengthEnforcement.enforced,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+      cursorColor: AppColors.navy,
+      style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppColors.navy, letterSpacing: 14, height: 1.1),
+      // Lets the keyboard offer the code from the SMS (Gboard / iOS), no permission needed.
+      autofillHints: const [AutofillHints.oneTimeCode],
+      onChanged: _onCodeChanged,
+      onFieldSubmitted: (_) => _code.text.length == 6 && !_isLoading ? _handleVerify() : null,
+      decoration: InputDecoration(
+        counterText: '',
+        hintText: '\u25CF\u25CF\u25CF\u25CF\u25CF\u25CF',
+        hintStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400, color: Color(0xFFCBD5E1), letterSpacing: 16),
+        filled: true,
+        fillColor: hasError ? AppColors.error.withValues(alpha: 0.05) : AppColors.surfaceVariant,
+        contentPadding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: border, width: 1.4)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: border, width: 1.4)),
+        focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: hasError ? AppColors.error : AppColors.navy, width: 2)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final displayPhone = (widget.channel == 'phone' || widget.channel == 'sms')
-        ? '+91 ${widget.identifier}'
-        : widget.identifier;
+    final isSms = _isSmsChannel;
+    final displayPhone = isSms ? '+91 ${widget.identifier}' : widget.identifier;
+    final complete = _getOtpCode().length == 6;
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
+        scrolledUnderElevation: 0,
         leading: IconButton(
-        tooltip: 'Back',
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navy),
           onPressed: () => context.canPop() ? context.pop() : context.go(AppRoutes.login),
         ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
           child: FadeSlideIn(
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 12),
-
-              // ── Title & Subtitle ──
-              Text(
-                (widget.channel == 'phone' || widget.channel == 'sms') ? 'Verify your number' : 'Verify your email',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.navy,
-                  letterSpacing: -0.3,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // ── Icon badge, title, and where the code went (with a way to correct it) ──
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(16)),
+                  child: Icon(isSms ? Icons.sms_outlined : Icons.mark_email_unread_outlined, color: AppColors.navy, size: 26),
                 ),
-              ),
-              const SizedBox(height: 8),
-              RichText(
-                text: TextSpan(
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                    height: 1.4,
-                  ),
+                const SizedBox(height: 18),
+                Text(
+                  isSms ? 'Verify your number' : 'Verify your email',
+                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.navy, letterSpacing: -0.6, height: 1.1),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  isSms ? 'We sent a 6-digit code by SMS to' : 'We sent a 6-digit code by email to',
+                  style: const TextStyle(fontSize: 15, color: AppColors.textSecondary, height: 1.4),
+                ),
+                const SizedBox(height: 2),
+                Row(
                   children: [
-                    const TextSpan(text: 'Enter the 6-digit code sent to\n'),
-                    TextSpan(
-                      text: displayPhone,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navy,
+                    Flexible(
+                      child: Text(displayPhone,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                    ),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => context.canPop() ? context.pop() : context.go(AppRoutes.login),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        child: Text('Change',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.primary, decoration: TextDecoration.underline)),
                       ),
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 26),
 
-              // Fixed 2026-10-08 ("small space problem between the email
-              // and otp entry section"): there was no gap at all here
-              // before — the phone/email RichText butted straight up
-              // against the OTP box row.
-              const SizedBox(height: 28),
+                // ── One field, six digits ──
+                _codeField(),
 
-              // ── 6 Individual OTP Digit Boxes ──
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(6, (index) {
-                  return BounceOnChange(
-                    value: _digitControllers[index].text,
+                // ── Problem, right under the boxes ──
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  alignment: Alignment.topCenter,
+                  child: _error == null
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                            decoration: BoxDecoration(
+                              color: AppColors.error.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppColors.error.withValues(alpha: 0.35)),
+                            ),
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 1),
+                                child: Icon(Icons.error_outline_rounded, size: 18, color: AppColors.error),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(_error!,
+                                    style: const TextStyle(fontSize: 13, color: AppColors.navy, height: 1.35, fontWeight: FontWeight.w600)),
+                              ),
+                            ]),
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 22),
+
+                // ── Verify (waits until all 6 digits are in) ──
+                AttentionPulse(
+                  enabled: !_isLoading && complete,
+                  maxScale: 1.02,
+                  child: PressScale(
                     child: SizedBox(
-                      width: 46,
-                      height: 58,
-                      child: TextFormField(
-                        controller: _digitControllers[index],
-                        focusNode: _focusNodes[index],
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        autofocus: index == 0,
-                        // Fixed 2026-10-07 ("speed otp entry is not
-                        // allowed"): `maxLength: 1` used to truncate any
-                        // multi-character update — a pasted code, SMS
-                        // autofill, or just typing fast — down to one digit
-                        // and threw the rest away. [_onDigitChanged] now
-                        // does its own single-digit enforcement and spreads
-                        // a longer update across the remaining boxes, so the
-                        // cap on this field is gone.
-                        style: const TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.navy,
-                          height: 1.0,
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton(
+                        onPressed: (_isLoading || !complete) ? null : _handleVerify,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.navy,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: _isLoading ? AppColors.navy : AppColors.navy.withValues(alpha: 0.28),
+                          disabledForegroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          elevation: 0,
                         ),
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: InputDecoration(
-                          counterText: '',
-                          filled: true,
-                          fillColor: AppColors.background,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide:
-                                const BorderSide(color: AppColors.border, width: 1.5),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide:
-                                const BorderSide(color: AppColors.border, width: 1.5),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide:
-                                const BorderSide(color: AppColors.primary, width: 2.5),
-                          ),
-                        ),
-                        // Lets the keyboard offer the code from the SMS (Gboard / iOS), no permission needed.
-                        autofillHints: const [AutofillHints.oneTimeCode],
-                        onChanged: (val) => _onDigitChanged(val, index),
+                        child: _isLoading
+                            ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                            : const Text('Verify', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 0.2)),
                       ),
-                    ),
-                  );
-                }),
-              ),
-
-              const SizedBox(height: 24),
-
-              // ── Resend Timer Pill ──
-              Center(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: _secondsRemaining > 0
-                      ? Container(
-                          key: const ValueKey('timer'),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryTint,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            'Resend OTP in ${_formatTimer(_secondsRemaining)}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primaryDark,
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(key: ValueKey('empty')),
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              // ── Navy Primary Verify Button ──
-              AttentionPulse(
-                enabled: !_isLoading && _getOtpCode().length == 6,
-                maxScale: 1.03,
-                child: PressScale(
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 54,
-                    child: ElevatedButton(
-                      onPressed: _isLoading ? null : _handleVerify,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.navy,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Text(
-                              'Verify',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 18),
 
-              const SizedBox(height: 24),
-
-              // ── Didn't receive OTP? Resend ──
-              Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      "Didn't receive OTP? ",
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: _secondsRemaining > 0 || _isLoading
-                          ? null
-                          : _handleResendOtp,
-                      child: Text(
-                        'Resend',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: _secondsRemaining > 0
-                              ? AppColors.textHint
-                              : AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ],
+                // ── One line for resend: a countdown, then a real button ──
+                Center(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: _secondsRemaining > 0
+                        ? Row(
+                            key: const ValueKey('wait'),
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.timer_outlined, size: 16, color: AppColors.textSecondary),
+                              const SizedBox(width: 6),
+                              Text('Resend code in ${_formatTimer(_secondsRemaining)}',
+                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                            ],
+                          )
+                        : Row(
+                            key: const ValueKey('ready'),
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text("Didn't get it? ", style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+                              TextButton(
+                                onPressed: _isLoading ? null : _handleResendOtp,
+                                style: TextButton.styleFrom(minimumSize: const Size(48, 44), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                                child: const Text('Resend code',
+                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
-              ),
-
-              const SizedBox(height: 16),
-            ],
-          ),
+              ],
+            ),
           ),
         ),
       ),

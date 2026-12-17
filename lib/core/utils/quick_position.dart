@@ -28,7 +28,7 @@ Future<Position> quickDevicePosition({
 
   try {
     return await Geolocator.getCurrentPosition(
-      locationSettings: LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: balancedWait),
+      locationSettings: LocationSettings(accuracy: LocationAccuracy.low, timeLimit: balancedWait),
     );
   } catch (_) {
     // slow network fix: try the precise one below

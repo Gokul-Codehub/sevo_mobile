@@ -16,7 +16,10 @@ const int _offsetEnd = 899999999;
 ///    product ships from (`GET /marketplace/products/<id>/`).
 /// 3. Otherwise null: the server then uses its configured default warehouse.
 final cartWarehouseIdProvider = FutureProvider.autoDispose<int?>((ref) async {
-  final items = ref.watch(cartProvider);
+  // Only the product ids / known warehouses matter here, NOT quantities: watching the whole cart re-ran this (and
+  // flipped the delivery card to a spinner) on every + / - tap.
+  ref.watch(cartProvider.select((items) => [for (final i in items) '${i.service.id}:${i.service.warehouseId ?? ''}'].join(',')));
+  final items = ref.read(cartProvider);
 
   for (final item in items) {
     final known = item.service.warehouseId;

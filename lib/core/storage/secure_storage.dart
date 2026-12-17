@@ -93,6 +93,11 @@ class SecureStorage {
   Future<void> setSelectedAddressJson(String json) =>
       _storage.write(key: 'calservices_selected_address', value: json);
 
+  // ── Saved-addresses copy (so the location pop-up lists them at once; the server copy replaces it a moment later) ──
+  Future<String?> getAddressesCacheJson() => _readSafe('calservices_addresses_cache');
+
+  Future<void> setAddressesCacheJson(String json) => _storage.write(key: 'calservices_addresses_cache', value: json);
+
   Future<void> clearSelectedAddress() =>
       _storage.delete(key: 'calservices_selected_address');
 

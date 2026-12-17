@@ -459,7 +459,16 @@ class _HomeHeroVideo extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cfg = ref.watch(homepageConfigProvider).valueOrNull;
     final item = mode == HomeFlowMode.groceries ? cfg?.heroVideoGroceries : cfg?.heroVideoServices;
-    if (item == null) return const SizedBox.shrink();
+    if (item == null) {
+      // Config still loading: keep the hero's space with a soft glow so the header doesn't pop open later.
+      if (ref.watch(homepageConfigProvider).isLoading) {
+        return AspectRatio(
+          aspectRatio: aspectRatio,
+          child: _PromoBannerSlide._feather(const BannerMedia(url: '', mediaType: 'video', quietPlaceholder: true)),
+        );
+      }
+      return const SizedBox.shrink();
+    }
     return AspectRatio(
       aspectRatio: aspectRatio,
       child: _PromoBannerSlide._feather(
@@ -569,7 +578,7 @@ class _RotatingHeroGreetingState extends State<_RotatingHeroGreeting> {
           const SizedBox(width: 8),
           Flexible(
             child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 420),
+            duration: const Duration(milliseconds: 520),
             switchInCurve: Curves.easeOutBack,
             switchOutCurve: Curves.easeIn,
             // AnimatedSwitcher's default layoutBuilder stacks the old and
@@ -585,8 +594,10 @@ class _RotatingHeroGreetingState extends State<_RotatingHeroGreeting> {
                 if (currentChild != null) currentChild,
               ],
             ),
+            // Old word must be fully gone before the new one is visible (opacity only ramps over the
+            // second half of the transition), otherwise two words overlap and read as "SaveFresh".
             transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
+              opacity: animation.drive(_LateFade()),
               child: ScaleTransition(
                 scale: Tween<double>(begin: 0.8, end: 1.0).animate(animation),
                 alignment: Alignment.centerLeft,
@@ -833,4 +844,14 @@ class _TopCardBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Opacity ramp over the second half of a transition. The word switcher uses an overshooting curve (easeOutBack), so
+/// its value goes slightly past 1.0 - a plain Interval asserts on that and throws every frame (red screen), so clamp.
+class _LateFade extends Animatable<double> {
+  static const _interval = Interval(0.5, 1.0);
+
+  @override
+  double transform(double t) => _interval.transform(t.clamp(0.0, 1.0).toDouble());
 }

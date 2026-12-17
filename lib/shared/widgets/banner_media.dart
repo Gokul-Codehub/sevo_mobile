@@ -330,7 +330,9 @@ class _BannerMediaState extends State<BannerMedia> with WidgetsBindingObserver {
           // the usual shimmer (or nothing, for the quiet Home hero).
           if (hasPoster)
             _posterImage(widget.poster!)
-          else if (!widget.quietPlaceholder)
+          else if (widget.quietPlaceholder)
+            const _QuietBreathing()
+          else
             const ShimmerBox(
               width: double.infinity,
               height: double.infinity,
@@ -363,7 +365,7 @@ class _BannerMediaState extends State<BannerMedia> with WidgetsBindingObserver {
     // rather than trying to draw the video URL as an image.
     if (widget._isVideo) {
       if ((widget.poster ?? '').isNotEmpty) return _posterImage(widget.poster!);
-      if (widget.quietPlaceholder) return const SizedBox.expand();
+      if (widget.quietPlaceholder) return const _QuietBreathing();
     }
 
     return AppRemoteImage(
@@ -374,6 +376,45 @@ class _BannerMediaState extends State<BannerMedia> with WidgetsBindingObserver {
       width: double.infinity,
       height: double.infinity,
       fit: widget.fit,
+    );
+  }
+}
+
+/// Soft breathing glow shown on the Home hero while its video/poster loads, so the header never looks like an empty
+/// dark block. White at very low opacity: it reads as "loading" on any themed header colour.
+class _QuietBreathing extends StatefulWidget {
+  const _QuietBreathing();
+
+  @override
+  State<_QuietBreathing> createState() => _QuietBreathingState();
+}
+
+class _QuietBreathingState extends State<_QuietBreathing> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withValues(alpha: 0.03 + 0.05 * _c.value),
+              Colors.white.withValues(alpha: 0.08 + 0.07 * _c.value),
+            ],
+          ),
+        ),
+        child: const SizedBox.expand(),
+      ),
     );
   }
 }

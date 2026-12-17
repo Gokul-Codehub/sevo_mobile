@@ -788,3 +788,159 @@ class _ModePill extends StatelessWidget {
         ),
       );
 }
+
+
+/// "Add ₹X more for FREE delivery": how close the cart is to the server's free-delivery amount. The bar fills as items
+/// are added, a little truck rides along it (and bobs while it waits), the rupee amount counts down, and a burst plays
+/// when free delivery unlocks. Shown only when the server's quote has a free-delivery threshold.
+class _FreeDeliveryNudge extends StatefulWidget {
+  const _FreeDeliveryNudge({required this.subtotal, required this.threshold});
+
+  final Decimal subtotal;
+  final Decimal threshold;
+
+  @override
+  State<_FreeDeliveryNudge> createState() => _FreeDeliveryNudgeState();
+}
+
+class _FreeDeliveryNudgeState extends State<_FreeDeliveryNudge> with SingleTickerProviderStateMixin {
+  late final AnimationController _bob = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  @override
+  void initState() {
+    super.initState();
+    _bob.repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _bob.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final threshold = widget.threshold.toDouble();
+    final subtotal = widget.subtotal.toDouble();
+    final unlocked = subtotal >= threshold;
+    final fraction = threshold <= 0 ? 1.0 : (subtotal / threshold).clamp(0.0, 1.0);
+    final still = prefersReducedMotion(context);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(color: AppColors.green900.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 250),
+        alignment: Alignment.topCenter,
+        child: unlocked
+            ? BounceOnChange(
+                value: unlocked,
+                child: const Row(
+                  children: [
+                    CelebrationBurst(
+                      size: 26,
+                      color: AppColors.groceryGreen,
+                      child: Icon(Icons.local_shipping_rounded, size: 18, color: AppColors.groceryGreen),
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'You unlocked FREE delivery!',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.groceryGreen),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: BounceOnChange(
+                          alignment: Alignment.centerLeft,
+                          value: (widget.threshold - widget.subtotal).toString(),
+                          child: RichText(
+                            text: TextSpan(
+                              style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+                              children: [
+                                const TextSpan(text: 'Add '),
+                                TextSpan(
+                                  text: '₹${widget.threshold - widget.subtotal}',
+                                  style: const TextStyle(color: AppColors.groceryGreen, fontWeight: FontWeight.w900),
+                                ),
+                                const TextSpan(text: ' more for '),
+                                const TextSpan(
+                                  text: 'FREE delivery',
+                                  style: TextStyle(color: AppColors.groceryGreen, fontWeight: FontWeight.w900),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '₹${widget.subtotal}/₹${widget.threshold}',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  LayoutBuilder(
+                    builder: (context, c) {
+                      const truck = 20.0;
+                      return TweenAnimationBuilder<double>(
+                        tween: Tween<double>(end: fraction),
+                        duration: const Duration(milliseconds: 700),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, f, _) => SizedBox(
+                          height: 26,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 2,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: f,
+                                    minHeight: 7,
+                                    backgroundColor: AppColors.surfaceVariant,
+                                    color: AppColors.groceryGreen,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: ((c.maxWidth - truck) * f).clamp(0.0, c.maxWidth),
+                                bottom: 6,
+                                child: AnimatedBuilder(
+                                  animation: _bob,
+                                  builder: (context, child) => Transform.translate(
+                                    offset: Offset(0, still ? 0 : -1.5 * Curves.easeInOut.transform(_bob.value)),
+                                    child: child,
+                                  ),
+                                  child: const Icon(Icons.local_shipping_rounded, size: truck, color: AppColors.groceryGreen),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}

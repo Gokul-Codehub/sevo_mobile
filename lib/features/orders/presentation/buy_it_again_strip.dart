@@ -61,6 +61,19 @@ class BuyItAgainStrip extends ConsumerWidget {
               padding: EdgeInsets.fromLTRB(14, 0, 14, 10),
               child: Text('Buy it again', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.navy)),
             ),
+            if (items.length <= 2)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < items.length; i++) ...[
+                      if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Divider(height: 1, color: Color(0xFFF1F5F9))),
+                      _AgainRow(item: items[i]),
+                    ],
+                  ],
+                ),
+              )
+            else
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -129,6 +142,63 @@ class _AgainCard extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Single suggestion: a full-width row (image, name + price, ADD) instead of one lonely narrow card.
+class _AgainRow extends ConsumerWidget {
+  const _AgainRow({required this.item});
+
+  final ServiceItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const slug = 'vegetables_groceries';
+    return Row(
+      children: [
+        SizedBox(
+          width: 64,
+          height: 64,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: AppRemoteImage(
+              imageUrl: item.imageUrl,
+              rawPath: item.imageUrl,
+              title: item.title,
+              categoryName: slug,
+              slug: item.slug,
+              semanticIcon: ImageUrlHelper.mapCategoryIcon(slug, slug),
+              width: 64,
+              height: 64,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.navy, height: 1.2)),
+              const SizedBox(height: 3),
+              Text('₹${item.effectivePrice}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        OutlinedButton(
+          onPressed: () => ref.read(cartProvider.notifier).addService(item),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.groceryGreen,
+            side: const BorderSide(color: AppColors.groceryGreen),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            minimumSize: const Size(0, 34),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          child: const Text('ADD', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+        ),
+      ],
     );
   }
 }

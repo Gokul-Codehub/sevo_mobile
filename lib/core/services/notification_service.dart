@@ -168,7 +168,7 @@ class NotificationService {
   static void Function(String campaignId, String recipientId)? onCampaignOpened;
 
   void _onNotificationTapped(NotificationResponse response) {
-    var route = response.payload;
+    var route = response.payload?.replaceAll(_srvMark, '');
     if (route == null || route.isEmpty) return;
     final parts = route.split('\u0001'); // route, then campaign id and recipient id when it came from a campaign
     if (parts.length == 3) {
@@ -206,25 +206,104 @@ class NotificationService {
   // ── Always-on delivery card (Blinkit / Swiggy style) ─────────────────────────
   static const _liveChannelId = 'live_delivery';
   static const _liveIdBase = 900000;
+  /// Grocery orders use ids from here up (the server computes the same number from the order number), so an order
+  /// and a service booking never share one notification slot.
+  static const _liveOrderBase = 100000000;
+  static const _liveSummaryId = 899999;
+  static const _liveGroup = 'sevo_live_tracking';
+  /// Added to the payload of a card the SERVER posted (see applyLiveStatus), so the app's own local updates do not
+  /// overwrite the server's text (distance, stage) with a plainer one.
+  static const _srvMark = '\u0002srv';
 
-  /// Notification id used for the booking [bookingId]'s live card.
-  static int liveIdFor(int bookingId) => _liveIdBase + (bookingId % 90000);
+  /// Notification id used for the live card with [id]: a booking id, or [liveIdForOrderNumber] for a grocery order.
+  static int liveIdFor(int id) => id >= _liveOrderBase ? id : _liveIdBase + (id % 90000);
+
+  /// Live-card id of grocery order [orderNumber] - the same number the server sends as `live_id`
+  /// (100000000 + the order's digits).
+  static int liveIdForOrderNumber(String orderNumber) {
+    final digits = RegExp(r'\d+').allMatches(orderNumber).map((m) => m.group(0)!).toList();
+    final n = digits.isNotEmpty ? (int.tryParse(digits.last) ?? 0) : (orderNumber.hashCode & 0x7fffffff);
+    return _liveOrderBase + n % 90000000;
+  }
+
+  static bool _isLiveId(int id) =>
+      (id >= _liveIdBase && id < _liveIdBase + 90000) || (id >= _liveOrderBase && id < _liveOrderBase + 90000000);
+
+  /// True when the card for [id] on screen was posted by the server's tracking push.
+  Future<bool> _serverCardActive(int id) async {
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      final shown = await android?.getActiveNotifications() ?? const <ActiveNotification>[];
+      final slot = liveIdFor(id);
+      return shown.any((n) => n.id == slot && (n.payload ?? '').endsWith(_srvMark));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// With two or more live cards, shows one summary ("2 on the way") above them; with fewer, removes it.
+  Future<void> _syncLiveSummary() async {
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (android == null) return;
+      final cards = (await android.getActiveNotifications()).where((n) => n.id != null && _isLiveId(n.id!)).toList();
+      if (cards.length < 2) {
+        await _plugin.cancel(_liveSummaryId);
+        return;
+      }
+      await _plugin.show(
+        _liveSummaryId,
+        '${cards.length} orders and bookings in progress',
+        'Tap a card to track it',
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _liveChannelId,
+            'Live delivery',
+            channelDescription: 'Shows your order or booking on the lock screen until it is delivered',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            groupKey: _liveGroup,
+            setAsGroupSummary: true,
+            ongoing: true,
+            autoCancel: false,
+            onlyAlertOnce: true,
+            showWhen: false,
+            playSound: false,
+            enableVibration: false,
+            styleInformation: InboxStyleInformation(
+              [for (final c in cards) (c.title ?? '').trim()].where((t) => t.isNotEmpty).toList(),
+              contentTitle: '${cards.length} orders and bookings in progress',
+              summaryText: 'Tap a card to track it',
+            ),
+          ),
+        ),
+        payload: '/bookings',
+      );
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'notification_service live summary $e');
+    }
+  }
 
   final Map<int, String> _liveSig = {};
 
   /// Shows or updates the sticky card for a booking on its way. Same id every time, so it is replaced in place:
   /// it cannot be swiped away (on Android 13 and older) and makes no sound after the first time, until
   /// [cancelLive] removes it when the order is delivered, cancelled or finished.
+  ///
+  /// [fromServer] is true for a card built from the server's tracking push (it has the live distance and the real
+  /// stage). The app's own local updates then leave that card alone instead of overwriting it with plainer text.
   Future<void> showLive({
     required int bookingId,
     required String title,
     required String body,
     String? routePayload,
+    bool fromServer = false,
   }) async {
     final sig = '$title|$body';
     if (_liveSig[bookingId] == sig) return; // unchanged: do not re-post every few seconds
-    _liveSig[bookingId] = sig;
     if (!_initialized) await initialize();
+    if (!fromServer && await _serverCardActive(bookingId)) return;
+    _liveSig[bookingId] = sig;
     try {
       await _plugin.show(
         liveIdFor(bookingId),
@@ -243,14 +322,19 @@ class NotificationService {
             showWhen: false,
             playSound: false,
             enableVibration: false,
+            groupKey: _liveGroup,
+            // Safety net: if the "finished" message never reaches this phone, the card still goes away. Every
+            // update restarts this timer.
+            timeoutAfter: const Duration(hours: 4).inMilliseconds,
             category: AndroidNotificationCategory.progress,
             visibility: NotificationVisibility.public,
             styleInformation: BigTextStyleInformation(body),
           ),
           iOS: const DarwinNotificationDetails(presentSound: false, presentBadge: false),
         ),
-        payload: routePayload,
+        payload: routePayload == null ? null : (fromServer ? '$routePayload$_srvMark' : routePayload),
       );
+      await _syncLiveSummary();
     } catch (e) {
       debugPrint('[NotificationService] Failed to show live card: $e');
     }
@@ -260,6 +344,7 @@ class NotificationService {
     _liveSig.remove(bookingId);
     try {
       await _plugin.cancel(liveIdFor(bookingId));
+      await _syncLiveSummary();
     } catch (e) {
       AppLogger.d('[SWALLOWED]', 'notification_service:246 $e'); // best-effort; logged in debug builds only
     }
@@ -274,10 +359,12 @@ class NotificationService {
       final keep = activeBookingIds.map(liveIdFor).toSet();
       for (final n in shown) {
         final id = n.id;
-        if (id != null && id >= _liveIdBase && id < _liveIdBase + 90000 && !keep.contains(id)) {
+        // Cards the server posted are removed by the server's own "finished" message (or time out), so they stay.
+        if (id != null && _isLiveId(id) && !keep.contains(id) && !(n.payload ?? '').endsWith(_srvMark)) {
           await _plugin.cancel(id);
         }
       }
+      await _syncLiveSummary();
     } catch (e) {
       AppLogger.d('[SWALLOWED]', 'notification_service:262 $e'); // best-effort; logged in debug builds only
     }

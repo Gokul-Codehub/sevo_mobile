@@ -307,7 +307,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                           ),
                         ),
                       ],
-                      if (service.durationMinutes > 0) ...[
+                      if (kShowServiceDuration && service.durationMinutes > 0) ...[
                         const SizedBox(width: 12),
                         const Text('•',
                             style: TextStyle(
@@ -1077,7 +1077,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                           right: 16,
                           child: _discountPill(discountPercent, fontSize: 14),
                         ),
-                      if (service.durationMinutes > 0)
+                      if (kShowServiceDuration && service.durationMinutes > 0)
                         Positioned(
                           left: 16,
                           bottom: 40,
@@ -1183,7 +1183,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                                     ),
                                   ),
                                 ],
-                                if (service.durationMinutes > 0) ...[
+                                if (kShowServiceDuration && service.durationMinutes > 0) ...[
                                   const SizedBox(width: 12),
                                   Container(
                                       width: 1,

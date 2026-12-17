@@ -8,11 +8,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 
 import '../../features/app_update/data/app_version_repository.dart' show InstalledAppReader;
 import '../../features/app_update/domain/app_update_controller.dart'
     show appUpdateControllerProvider, appUpdateStoreProvider, installedAppReaderProvider;
 import '../../features/app_update/domain/app_update_models.dart' show CheckReason;
+import '../../features/account_settings/data/account_settings_repository.dart' show accountSettingsRepositoryProvider;
 import '../../features/auth/domain/auth_notifier.dart' show authProvider;
 import '../../features/booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
 import '../../routing/app_router.dart' show rootNavigatorKey;
@@ -379,7 +381,14 @@ class _PushGateState extends ConsumerState<PushGate> {
       // has settled (a few seconds in, so it does not stack on the first screen or the location prompt).
       unawaited(Future<void>.delayed(const Duration(seconds: 6), () async {
         if (!mounted) return;
+        final wasAllowed = await ph.Permission.notification.isGranted;
         await NotificationService.instance.requestPermission();
+        final nowAllowed = await ph.Permission.notification.isGranted;
+        // Offers & promotions switch on when the customer taps "Allow" (not for phones that were already allowed, and
+        // never again once they have set the switch themselves). They can turn it off in Notification settings.
+        if (mounted && !wasAllowed && nowAllowed) {
+          await ref.read(accountSettingsRepositoryProvider).offersOnForNewAllow(signedIn: ref.read(isUserAuthenticatedProvider));
+        }
         if (mounted) unawaited(ref.read(pushManagerProvider).onSignedIn()); // re-send the device row with the new permission state
       }));
     });
@@ -391,6 +400,7 @@ class _PushGateState extends ConsumerState<PushGate> {
       final manager = ref.read(pushManagerProvider);
       if (next && previous != true) {
         unawaited(manager.onSignedIn());
+        unawaited(ref.read(accountSettingsRepositoryProvider).syncPendingOffers()); // an "Allow" tapped before sign-in
         final pending = PendingLink.take();
         final context = rootNavigatorKey.currentContext;
         if (pending != null && context != null) {

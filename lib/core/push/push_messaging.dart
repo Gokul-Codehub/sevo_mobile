@@ -102,6 +102,7 @@ Future<void> applyLiveStatus(Map<String, String> data) async {
     title: title,
     body: data['body'] ?? '',
     routePayload: route.startsWith('/') ? route : null,
+    fromServer: true,
   );
 }
 

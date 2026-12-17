@@ -1137,15 +1137,24 @@ final marketplaceProductsByCategoryProvider =
 /// Every product of one brand ("shop by brand"), keyed by the brand's name. The server matches the name loosely
 /// (case, spaces and apostrophes are ignored), so "Narasu's" and "Narasus" are the same brand.
 final marketplaceProductsByBrandProvider =
-    FutureProvider.autoDispose.family<MarketplaceProductPage, String>((ref, brand) async {
+    StreamProvider.autoDispose.family<MarketplaceProductPage, String>((ref, brand) async* {
   final repo = ref.watch(marketplaceCatalogRepositoryProvider);
-  final result = await repo.getProducts(brand: brand, allPages: true);
-  switch (result) {
-    case Success(:final data):
-      if (data.products.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
-      return data;
+  // The first screenful arrives at once (one small request); the whole brand follows and replaces it.
+  final first = await repo.getProducts(brand: brand, pageSize: 24);
+  switch (first) {
     case Failure(:final error):
       throw error;
+    case Success(:final data):
+      yield data;
+      if (data.totalPages <= 1) {
+        if (data.products.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
+        return;
+      }
+  }
+  final full = await repo.getProducts(brand: brand, allPages: true);
+  if (full is Success<MarketplaceProductPage>) {
+    yield full.data;
+    if (full.data.products.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
   }
 });
 
@@ -1176,6 +1185,8 @@ final marketplaceHomeStripProvider =
 final marketplaceCategoryCoverImagesProvider =
     FutureProvider.autoDispose<Map<int, String>>((ref) async {
   final repo = ref.watch(marketplaceCatalogRepositoryProvider);
+  // Both requests start together (the products no longer wait for the category tree).
+  final firstPageFuture = repo.getProducts(page: 1, pageSize: 100);
   final tree = await ref.watch(marketplaceCategoryTreeProvider.future);
 
   final parentOf = <int, int?>{};
@@ -1189,13 +1200,7 @@ final marketplaceCategoryCoverImagesProvider =
   walk(tree, null);
 
   final covers = <int, String>{};
-  var page = 1;
-  var totalPages = 1;
-  do {
-    final result = await repo.getProducts(page: page, pageSize: 100);
-    if (result is! Success<MarketplaceProductPage>) break;
-    final data = result.data;
-    totalPages = data.totalPages;
+  void collect(MarketplaceProductPage data) {
     for (final p in data.products) {
       final img = p.galleryImages.firstOrNull;
       final cid = p.categoryId;
@@ -1208,8 +1213,21 @@ final marketplaceCategoryCoverImagesProvider =
         node = parentOf[node];
       }
     }
-    page++;
-  } while (page <= totalPages && page <= 6);
+  }
+
+  // The first page tells how many pages there are; the rest are then read AT THE SAME TIME (they used to be read one
+  // after another, up to six round trips in a row, which is why category pictures stayed grey for so long).
+  final firstResult = await firstPageFuture;
+  if (firstResult is Success<MarketplaceProductPage>) {
+    collect(firstResult.data);
+    final totalPages = firstResult.data.totalPages.clamp(1, 4);
+    if (totalPages > 1) {
+      final rest = await Future.wait([for (var pg = 2; pg <= totalPages; pg++) repo.getProducts(page: pg, pageSize: 100)]);
+      for (final r in rest) {
+        if (r is Success<MarketplaceProductPage>) collect(r.data);
+      }
+    }
+  }
 
   if (covers.isNotEmpty) ref.keepAlive();
   return covers;

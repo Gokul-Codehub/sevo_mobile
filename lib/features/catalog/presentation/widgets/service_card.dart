@@ -263,7 +263,7 @@ class ServiceCard extends ConsumerWidget {
                                   color: AppColors.textHint,
                                 ),
                               ),
-                              if (service.durationMinutes > 0) ...[
+                              if (kShowServiceDuration && service.durationMinutes > 0) ...[
                                 const SizedBox(width: 8),
                                 const Text('•',
                                     style: TextStyle(
@@ -720,7 +720,7 @@ class ServiceCard extends ConsumerWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    if (mins > 0) ...[
+                    if (kShowServiceDuration && mins > 0) ...[
                       Container(
                         width: 54,
                         height: 54,

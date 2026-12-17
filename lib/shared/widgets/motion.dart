@@ -157,8 +157,9 @@ class _PressScaleState extends State<PressScale> {
 /// Pops (scales up then settles) whenever [value] changes - for cart / unread
 /// count badges.
 class BounceOnChange extends StatefulWidget {
-  const BounceOnChange({super.key, required this.value, required this.child});
+  const BounceOnChange({super.key, required this.value, required this.child, this.alignment = Alignment.center});
 
+  final Alignment alignment;
   final Object? value;
   final Widget child;
 
@@ -193,7 +194,7 @@ class _BounceOnChangeState extends State<BounceOnChange> with SingleTickerProvid
         // 1 -> 1.35 -> 1 with a little overshoot.
         final t = _c.value;
         final s = 1 + 0.35 * math.sin(t * math.pi) * (1 - t * 0.3);
-        return Transform.scale(scale: s, child: child);
+        return Transform.scale(scale: s, alignment: widget.alignment, child: child);
       },
     );
   }
