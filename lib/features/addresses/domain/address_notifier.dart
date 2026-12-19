@@ -125,7 +125,9 @@ class AddressListNotifier extends AsyncNotifier<List<Address>> {
     });
     // Like Blinkit / Swiggy: show the copy from the phone immediately and refresh from the server in the background,
     // instead of making the customer wait for the network (3-5 s on a slow connection) every launch.
+    final sw = Stopwatch()..start();
     final cached = await _readCache();
+    AppLogger.d('[Addr]', 'saved-address copy on phone: ${cached == null ? 'none' : '${cached.length} addresses'} after ${sw.elapsedMilliseconds} ms');
     if (cached != null) {
       _autoSelect(cached);
       unawaited(Future<void>.delayed(const Duration(milliseconds: 50), () async {
@@ -137,7 +139,9 @@ class AddressListNotifier extends AsyncNotifier<List<Address>> {
       }));
       return cached;
     }
-    return _fetchAddresses();
+    final fetched = await _fetchAddresses();
+    AppLogger.d('[Addr]', 'saved addresses fetched from server in ${sw.elapsedMilliseconds} ms');
+    return fetched;
   }
 
   String get _cacheOwner => (ref.read(currentUserProvider)?.id ?? '').toString();

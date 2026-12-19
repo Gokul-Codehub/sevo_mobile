@@ -215,6 +215,15 @@ class CartNotifier extends Notifier<List<CartItem>> {
     _persist();
   }
 
+  /// Puts a removed line back where it was (used by "Undo"), unless the product is already in the cart again.
+  void restoreLine(CartItem line, int index) {
+    if (state.any((i) => i.service.id == line.service.id && !i.isComboLine && !i.isPromotional)) return;
+    final next = [...state];
+    next.insert(index.clamp(0, next.length), line);
+    state = next;
+    _persist();
+  }
+
   void removeService(int serviceId) {
     state = state.where((item) => item.service.id != serviceId || item.isComboLine || item.isPromotional).toList();
     AppLogger.d('[P0-CART]',

@@ -1,3 +1,6 @@
+import '../features/booking/presentation/screens/cart_host_screen.dart';
+import '../features/prebooking/presentation/prebooking_screen.dart';
+import '../features/prebooking/presentation/prebooking_review_screen.dart';
 import '../features/support/presentation/screens/support_requests_screens.dart';
 import '../features/my_payments/presentation/my_payments_screens.dart';
 import 'package:flutter/foundation.dart' hide Category;
@@ -20,7 +23,6 @@ import '../features/booking/domain/booking_models.dart';
 import '../features/booking/presentation/screens/booking_detail_screen.dart';
 import '../features/booking/presentation/screens/booking_success_screen.dart';
 import '../features/booking/presentation/screens/checkout_screen.dart';
-import '../features/booking/presentation/screens/grocery_cart_screen.dart';
 import '../features/booking/presentation/screens/my_bookings_screen.dart';
 import '../features/catalog/data/basket_models.dart';
 import '../features/catalog/domain/catalog_models.dart';
@@ -129,6 +131,9 @@ abstract final class AppRoutes {
   static const String supportTicket = '/support/tickets/:id';
   static const String myPayments = '/my-payments';
   static const String groceryOrders = '/grocery-orders';
+  static const String prebooking = '/prebooking';
+  static const String prebookingDetail = '/prebookings/:orderNumber';
+  static const String prebookingReview = '/prebooking/review';
   static const String groceryOrderDetail = '/grocery-orders/:orderNumber';
   static const String groceryOrderReturn = '/grocery-orders/:orderNumber/return';
   static const String myRefunds = '/my-refunds';
@@ -238,7 +243,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'cart',
             // Grocery routes are wrapped in GroceryTheme (green), everything else
             // uses the app default (Services navy/blue) — colour code 2026-10-27.
-            builder: (context, state) => const GuardedGroceryTheme(child: GroceryCartScreen()),
+            builder: (context, state) => const GuardedGroceryTheme(child: CartHostScreen()),
           ),
           GoRoute(
             path: AppRoutes.notifications,
@@ -258,7 +263,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.groceryOrders,
             name: 'grocery-orders',
-            builder: (context, state) => const GroceryOrdersScreen(),
+            builder: (context, state) => GroceryOrdersScreen(initialTab: 0),
+          ),
+          GoRoute(
+            path: AppRoutes.prebookingDetail,
+            name: 'prebooking-detail',
+            builder: (context, state) => PreBookingDetailScreen(orderNumber: state.pathParameters['orderNumber'] ?? ''),
+          ),
+          GoRoute(
+            path: AppRoutes.prebooking,
+            name: 'prebooking',
+            routes: [
+              GoRoute(
+                path: 'review',
+                name: 'prebooking-review',
+                builder: (context, state) => const PreBookingReviewScreen(),
+              ),
+            ],
+            builder: (context, state) => PreBookingScreen(productId: int.tryParse(state.uri.queryParameters['product'] ?? '')),
           ),
           GoRoute(
             path: AppRoutes.groceryOrderReturn,
@@ -388,9 +410,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             // tiles, via _handleAdminLinkTap in home_screen.dart) can open
             // straight into the right department instead of always
             // defaulting to the first one.
-            builder: (context, state) => GuardedGroceryTheme(
-              child: SellerHubGroceriesScreen(
-                initialCategorySlug: state.uri.queryParameters['category'],
+            pageBuilder: (context, state) => softScaleFadePage(
+              key: state.pageKey,
+              child: GuardedGroceryTheme(
+                child: SellerHubGroceriesScreen(
+                  initialCategorySlug: state.uri.queryParameters['category'],
+                ),
               ),
             ),
           ),
@@ -399,9 +424,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'seller-hub-vegetables',
             // Same `?category=<slug>` deep-link support as
             // seller-hub-groceries above.
-            builder: (context, state) => GuardedGroceryTheme(
-              child: SellerHubVegetablesScreen(
-                initialCategorySlug: state.uri.queryParameters['category'],
+            pageBuilder: (context, state) => softScaleFadePage(
+              key: state.pageKey,
+              child: GuardedGroceryTheme(
+                child: SellerHubVegetablesScreen(
+                  initialCategorySlug: state.uri.queryParameters['category'],
+                ),
               ),
             ),
           ),

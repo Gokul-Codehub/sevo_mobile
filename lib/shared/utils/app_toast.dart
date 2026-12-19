@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/errors/friendly_message.dart';
 import '../theme/app_colors.dart';
 import '../widgets/motion.dart';
+import '../widgets/cart_fly.dart';
 import '../../core/utils/app_logger.dart';
 
 /// Visual style for [AppToast.show] — picks the accent color and default
@@ -123,7 +124,9 @@ class AppToast {
 
   /// Convenience for the app's most common confirmation: an item/service
   /// was just added to the cart.
-  static void addedToCart(BuildContext context, String itemName) {
+  static void addedToCart(BuildContext context, String itemName, {String? imageUrl}) {
+    // The product flies into the Cart icon in the nav bar.
+    flyToCart(context, imageUrl: imageUrl, title: itemName);
     show(
       context,
       '$itemName added to cart',

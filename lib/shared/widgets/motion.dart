@@ -662,8 +662,8 @@ class _AttentionPulseState extends State<AttentionPulse>
 CustomTransitionPage<T> softFadeSlidePage<T>({
   required LocalKey key,
   required Widget child,
-  Duration duration = const Duration(milliseconds: 300),
-  Duration reverseDuration = const Duration(milliseconds: 240),
+  Duration duration = const Duration(milliseconds: 380),
+  Duration reverseDuration = const Duration(milliseconds: 320),
 }) {
   return CustomTransitionPage<T>(
     key: key,
@@ -682,6 +682,30 @@ CustomTransitionPage<T> softFadeSlidePage<T>({
           ).animate(curved),
           child: child,
         ),
+      );
+    },
+  );
+}
+
+/// Category pages: the page grows up from slightly smaller while it fades in (and shrinks back on the way out), so it
+/// feels opened out of the tile that was tapped.
+CustomTransitionPage<T> softScaleFadePage<T>({
+  required LocalKey key,
+  required Widget child,
+  Duration duration = const Duration(milliseconds: 380),
+  Duration reverseDuration = const Duration(milliseconds: 320),
+}) {
+  return CustomTransitionPage<T>(
+    key: key,
+    child: child,
+    transitionDuration: duration,
+    reverseTransitionDuration: reverseDuration,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (prefersReducedMotion(context)) return child;
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(scale: Tween<double>(begin: 0.93, end: 1).animate(curved), child: child),
       );
     },
   );

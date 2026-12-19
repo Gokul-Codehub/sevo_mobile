@@ -1,4 +1,5 @@
 import '../domain/reorder.dart';
+import '../../../shared/widgets/cart_fly.dart' show flyToCart;
 import '../../../core/refresh/refresh_runner.dart';
 import '../../booking/presentation/widgets/book_again_actions.dart';
 import 'dart:async';
@@ -25,6 +26,9 @@ import '../../tracking/domain/tracking_models.dart';
 import '../../tracking/presentation/widgets/order_live_map.dart';
 import 'order_invoices_card.dart';
 import 'order_returns.dart';
+import '../../prebooking/data/prebooking_models.dart';
+import '../../catalog/data/marketplace_catalog_repository.dart' show marketplaceProductDetailProvider;
+import '../../prebooking/data/prebooking_repository.dart';
 
 const _green = AppColors.swatch1B7F4B;
 const _greenSoft = Color(0xFFE8F6EE);
@@ -97,7 +101,8 @@ Future<void> _reloadOrders(BuildContext context, WidgetRef ref) {
 
 /// Profile -> My grocery orders. Active / Delivered / Cancelled, each order with a live progress bar.
 class GroceryOrdersScreen extends ConsumerStatefulWidget {
-  const GroceryOrdersScreen({super.key});
+  const GroceryOrdersScreen({super.key, this.initialTab = 0});
+  final int initialTab;
 
   @override
   ConsumerState<GroceryOrdersScreen> createState() => _GroceryOrdersScreenState();
@@ -112,7 +117,7 @@ class _GroceryOrdersScreenState extends ConsumerState<GroceryOrdersScreen> with 
     WidgetsBinding.instance.addObserver(this);
     // QA GAVM06: order progress only moved after a manual refresh. Re-read the list quietly (the old list stays on
     // screen) every 10 s while any order is still in flight.
-    _poll = Timer.periodic(const Duration(seconds: 10), (_) {
+    _poll = Timer.periodic(const Duration(seconds: 6), (_) {
       final all = ref.read(groceryOrdersProvider).valueOrNull;
       // Never restart a load that is still running (a slow server would otherwise never finish).
       if (mounted && !ref.read(groceryOrdersProvider).isLoading && (all == null || all.any((o) => o.isActive))) {
@@ -156,16 +161,19 @@ class _GroceryOrdersScreenState extends ConsumerState<GroceryOrdersScreen> with 
               tabs: [Tab(text: 'Active'), Tab(text: 'Delivered'), Tab(text: 'Cancelled')],
             ),
           ),
-          body: orders.when(
-            skipLoadingOnReload: true,
-            loading: () => const LoadingState(),
-            error: (e, _) => ErrorState.from(e, onRetry: () => ref.invalidate(groceryOrdersProvider)),
-            data: (all) => TabBarView(children: [
-              _OrderList(orders: all.where((o) => o.isActive).toList(), empty: 'No active orders', onRefresh: () => _reloadOrders(context, ref)),
-              _OrderList(orders: all.where((o) => o.stage == OrderStage.delivered).toList(), empty: 'No delivered orders yet', onRefresh: () => _reloadOrders(context, ref)),
-              _OrderList(orders: all.where((o) => o.stage == OrderStage.cancelled).toList(), empty: 'No cancelled orders', onRefresh: () => _reloadOrders(context, ref)),
-            ]),
-          ),
+          body: TabBarView(children: [
+            for (final stage in const [0, 1, 2])
+              orders.when(
+                skipLoadingOnReload: true,
+                loading: () => const LoadingState(),
+                error: (e, _) => ErrorState.from(e, onRetry: () => ref.invalidate(groceryOrdersProvider)),
+                data: (all) => stage == 0
+                    ? _OrderList(orders: all.where((o) => o.isActive).toList(), empty: 'No active orders', onRefresh: () => _reloadOrders(context, ref))
+                    : stage == 1
+                        ? _OrderList(orders: all.where((o) => o.stage == OrderStage.delivered).toList(), empty: 'No delivered orders yet', onRefresh: () => _reloadOrders(context, ref))
+                        : _OrderList(orders: all.where((o) => o.stage == OrderStage.cancelled).toList(), empty: 'No cancelled orders', onRefresh: () => _reloadOrders(context, ref)),
+              ),
+          ]),
         ),
       ),
     );
@@ -223,13 +231,18 @@ class _OrderCardState extends ConsumerState<OrderCard> {
     setState(() => _reordering = false);
     final text = plan == null ? "We couldn't check today's prices. Please try again." : reorderMessage(plan);
     AppToast.show(context, text, type: (plan == null || plan.isEmpty) ? AppToastType.error : AppToastType.success);
-    if (plan != null && !plan.isEmpty) context.openTab('/cart');
+    if (plan != null && !plan.isEmpty) {
+      final first = widget.order.items.isEmpty ? null : widget.order.items.first;
+      flyToCart(context, imageUrl: first?.image, title: first?.title);
+      context.openTab('/cart');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final order = widget.order;
     final o = order;
+    final shownNo = ref.watch(preBookNumberByOrderProvider)[o.orderNumber] ?? o.orderNumber;
     return PressScale(
       scale: 0.985,
       child: InkWell(
@@ -243,30 +256,31 @@ class _OrderCardState extends ConsumerState<OrderCard> {
           boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 10, offset: Offset(0, 3))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('#${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
-            const SizedBox(width: 8),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('#$shownNo', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(color: const Color(0xFFEFF2F6), borderRadius: BorderRadius.circular(6)),
               child: Text(o.isTakeaway ? 'TAKE AWAY' : 'GROCERY', style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
             ),
-            const Spacer(),
+            if (ref.watch(preBookedOrderNumbersProvider).contains(o.orderNumber)) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(6)),
+                child: const Text('PRE-BOOKED', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
+              ),
+            ],
+              ]),
+            ),
+            const SizedBox(width: 8),
             _StatusChip(o.stage, takeaway: o.isTakeaway),
           ]),
           const SizedBox(height: 10),
           if (o.items.isNotEmpty) ...[
             Row(children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: o.items.first.image == null
-                      ? Container(color: AppColors.surfaceVariant, child: const Icon(Icons.shopping_basket_outlined, size: 20, color: AppColors.textSecondary))
-                      : CachedNetworkImage(imageUrl: o.items.first.image!, fit: BoxFit.cover, memCacheWidth: 140, errorWidget: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
-                ),
-              ),
+              _LineImage(image: o.items.first.image, productId: o.items.first.productId, size: 44, cacheWidth: 140),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -300,7 +314,7 @@ class _OrderCardState extends ConsumerState<OrderCard> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('Order', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                Text('#${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                Text('#$shownNo', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
               ]),
             ),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -389,7 +403,7 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
   void initState() {
     super.initState();
     // Statuses move on their own (seller packs, rider picks up), so keep the page fresh while the order is active.
-    _poll = Timer.periodic(const Duration(seconds: 10), (_) {
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       final o = ref.read(groceryOrderProvider(widget.orderNumber)).valueOrNull;
       if (mounted && (o == null || o.isActive)) ref.invalidate(groceryOrderProvider(widget.orderNumber));
     });
@@ -402,52 +416,7 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
   }
 
   Future<void> _cancel(GroceryOrder o) async {
-    const reasons = [
-      'Ordered by mistake',
-      'Want to change items or address',
-      'Found a better price elsewhere',
-      'Delivery is taking too long',
-      'Other',
-    ];
-    String picked = reasons.first;
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Cancel this order?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('We will stop preparing it. If you already paid, the amount is refunded.'),
-              const SizedBox(height: 10),
-              const Text('Why are you cancelling?', style: TextStyle(fontWeight: FontWeight.w700)),
-              for (final r in reasons)
-                InkWell(
-                  onTap: () => setLocal(() => picked = r),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(children: [
-                      Icon(picked == r ? Icons.radio_button_checked : Icons.radio_button_off,
-                          size: 20, color: picked == r ? AppColors.red800 : Colors.black45),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(r)),
-                    ]),
-                  ),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Keep order')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.red800),
-              onPressed: () => Navigator.of(ctx).pop(picked),
-              child: const Text('Cancel order'),
-            ),
-          ],
-        ),
-      ),
-    );
+    final reason = await _askCancelReason(context);
     if (reason == null || !mounted) return;
     setState(() => _cancelling = true);
     final r = await ref.read(groceryOrdersRepositoryProvider).cancel(o.orderNumber, reason: reason);
@@ -486,7 +455,7 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
     return GroceryTheme(
       child: Scaffold(
         backgroundColor: _page,
-        appBar: _bar(context, 'Order #${widget.orderNumber}'),
+        appBar: _bar(context, 'Order #${ref.watch(preBookNumberByOrderProvider)[widget.orderNumber] ?? widget.orderNumber}'),
         body: async.when(
           skipLoadingOnReload: true,
           loading: () => const LoadingState(),
@@ -499,7 +468,7 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
                   return RefreshRunner.run(context, [() => ref.read(groceryOrderProvider(widget.orderNumber).future)]);
                 },
                 child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-                  _Header(order: o, arrived: arrived),
+                  _Header(order: o, arrived: arrived, preBooked: ref.watch(preBookedOrderNumbersProvider).contains(o.orderNumber), shownNumber: ref.watch(preBookNumberByOrderProvider)[o.orderNumber]),
                   const SizedBox(height: 12),
                   if (o.isTakeaway && o.stage != OrderStage.cancelled) _TakeawayCard(order: o),
                   if (o.showOtp) _OtpCard(otp: o.deliveryOtp!),
@@ -541,6 +510,56 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
   }
 }
 
+/// Asks why the customer is cancelling; null when they keep the order.
+Future<String?> _askCancelReason(BuildContext context, {String title = 'Cancel this order?', String note = 'We will stop preparing it. If you already paid, the amount is refunded.', String keep = 'Keep order', String confirm = 'Cancel order'}) async {
+    const reasons = [
+      'Ordered by mistake',
+      'Want to change items or address',
+      'Found a better price elsewhere',
+      'Delivery is taking too long',
+      'Other',
+    ];
+    String picked = reasons.first;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(note),
+              const SizedBox(height: 10),
+              const Text('Why are you cancelling?', style: TextStyle(fontWeight: FontWeight.w700)),
+              for (final r in reasons)
+                InkWell(
+                  onTap: () => setLocal(() => picked = r),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(children: [
+                      Icon(picked == r ? Icons.radio_button_checked : Icons.radio_button_off,
+                          size: 20, color: picked == r ? AppColors.red800 : Colors.black45),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(r)),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(keep)),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.red800),
+              onPressed: () => Navigator.of(ctx).pop(picked),
+              child: Text(confirm),
+            ),
+          ],
+        ),
+      ),
+    );
+}
+
 class _Card extends StatelessWidget {
   const _Card({required this.child, this.margin = const EdgeInsets.only(bottom: 12)});
   final Widget child;
@@ -575,9 +594,11 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.order, this.arrived = false});
+  const _Header({required this.order, this.arrived = false, this.preBooked = false, this.shownNumber});
+  final String? shownNumber;
   final GroceryOrder order;
   final bool arrived;
+  final bool preBooked;
 
   @override
   Widget build(BuildContext context) {
@@ -591,6 +612,12 @@ class _Header extends StatelessWidget {
               value: '${o.stage}|$arrived',
               child: _StatusChip(o.stage, takeaway: o.isTakeaway, label: arrived ? 'Arrived' : null),
             ),
+            if (preBooked)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(20)),
+                child: const Text('Pre-booked', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _green)),
+              ),
             if (o.paymentStatus.isNotEmpty)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -602,7 +629,7 @@ class _Header extends StatelessWidget {
         const SizedBox(height: 10),
         FadeSlideIn(
           index: 1,
-          child: Text('Order #${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.navy)),
+          child: Text('Order #${shownNumber ?? o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.navy)),
         ),
         const SizedBox(height: 6),
         Wrap(spacing: 14, runSpacing: 2, children: [
@@ -1036,16 +1063,7 @@ class _ItemsCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: i.image == null
-                      ? Container(color: AppColors.surfaceVariant, child: const Icon(Icons.shopping_basket_outlined, size: 20, color: AppColors.textSecondary))
-                      : CachedNetworkImage(imageUrl: i.image!, fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
-                ),
-              ),
+              _LineImage(image: i.image, productId: i.productId),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1140,4 +1158,463 @@ class _HelpCard extends StatelessWidget {
           OutlinedButton(onPressed: () => context.push('/support'), child: const Text('Contact support')),
         ]),
       );
+}
+
+
+/// Where a Pre Booking stands, in the same words and colours as a normal order. Before an order exists it is
+/// "Pending approval" then "Accepted"; once the delivery order exists the order's own stage is shown. [step] is the
+/// position on the 7-step line (2 booking steps + the 5 order steps), -1 when rejected / cancelled.
+({OrderStage stage, String label, int step}) _preBookState(PreBooking b, GroceryOrder? o) {
+  if (o != null) {
+    return (stage: o.stage, label: o.stageLabel, step: o.stage == OrderStage.cancelled ? -1 : 2 + o.stepIndex);
+  }
+  return switch (b.status.toUpperCase()) {
+    'ACCEPTED' => (stage: OrderStage.confirmed, label: 'Accepted', step: 1),
+    'MOVED_TO_SLOT' => (stage: OrderStage.confirmed, label: 'Scheduled', step: 2),
+    'FULFILLED' => (stage: OrderStage.delivered, label: 'Delivered', step: 6),
+    'REJECTED' => (stage: OrderStage.cancelled, label: 'Rejected', step: -1),
+    'CANCELLED' => (stage: OrderStage.cancelled, label: 'Cancelled', step: -1),
+    _ => (stage: OrderStage.confirmed, label: 'Pending approval', step: 0),
+  };
+}
+
+/// The status pill for a Pre Booking: identical to an order's pill.
+class PreBookStatusChip extends ConsumerWidget {
+  const PreBookStatusChip({super.key, required this.booking});
+  final PreBooking booking;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final number = booking.fulfilledOrderNumber ?? '';
+    final order = number.isEmpty ? null : (ref.watch(groceryOrdersProvider).valueOrNull ?? const <GroceryOrder>[]).where((o) => o.orderNumber == number).firstOrNull;
+    final st = _preBookState(booking, order);
+    return _StatusChip(st.stage, label: st.label);
+  }
+}
+
+/// A product thumbnail for an order / booking line. Uses the photo the server sent; when it sent none, loads the
+/// product's own photo (when the product is known) before settling for the basket icon.
+class _LineImage extends ConsumerWidget {
+  const _LineImage({this.image, this.productId, this.size = 44, this.cacheWidth = 200});
+  final String? image;
+  final int? productId;
+  final double size;
+  final int cacheWidth;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    String? url = (image ?? '').isEmpty ? null : image;
+    if (url == null && productId != null) {
+      final d = ref.watch(marketplaceProductDetailProvider(productId!)).valueOrNull;
+      final u = d?.thumbnailUrl ?? d?.primaryImage;
+      if (u != null && u.isNotEmpty) url = u;
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: url == null
+            ? Container(color: AppColors.surfaceVariant, child: const Icon(Icons.shopping_basket_outlined, size: 20, color: AppColors.textSecondary))
+            : CachedNetworkImage(imageUrl: url, fit: BoxFit.cover, memCacheWidth: cacheWidth, errorWidget: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
+      ),
+    );
+  }
+}
+
+/// A Pre Booking in a list, laid out exactly like an order's card.
+class PreBookingCard extends ConsumerWidget {
+  const PreBookingCard({super.key, required this.b});
+  final PreBooking b;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final number = b.fulfilledOrderNumber ?? '';
+    final order = number.isEmpty ? null : (ref.watch(groceryOrdersProvider).valueOrNull ?? const <GroceryOrder>[]).where((o) => o.orderNumber == number).firstOrNull;
+    final st = _preBookState(b, order);
+    final first = b.items.isEmpty ? null : b.items.first;
+    final date = b.date == null ? '' : _shortDate(b.date!);
+    final slot = [date, b.slotWindow].where((e) => e.isNotEmpty).join(', ');
+    const steps = 7;
+    return PressScale(
+      scale: 0.985,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => context.push('/prebookings/${b.orderNumber}'),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 10, offset: Offset(0, 3))]),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text('#${b.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: const Color(0xFFEFF2F6), borderRadius: BorderRadius.circular(6)),
+                    child: const Text('GROCERY', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(6)),
+                    child: const Text('PRE-BOOKED', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
+                  ),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              _StatusChip(st.stage, label: st.label),
+            ]),
+            const SizedBox(height: 10),
+            if (first != null) ...[
+              Row(children: [
+                _LineImage(productId: first.sellerProductId, size: 44, cacheWidth: 140),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    b.items.length > 1 ? '${first.title} +${b.items.length - 1} more' : first.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: AppColors.navy),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 10),
+            ],
+            if (st.stage != OrderStage.cancelled) ...[
+              Text(
+                st.stage == OrderStage.delivered ? 'Delivered' : (slot.isNotEmpty ? 'Delivery slot: $slot' : 'Delivery slot will be confirmed soon'),
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                for (var i = 0; i < steps; i++) ...[
+                  Expanded(
+                    child: Container(
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: i <= st.step ? _stageColor(st.stage == OrderStage.delivered ? OrderStage.delivered : OrderStage.confirmed) : AppColors.border,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  if (i != steps - 1) const SizedBox(width: 4),
+                ],
+              ]),
+              const SizedBox(height: 12),
+            ] else if (b.rejectionReason.isNotEmpty || b.isOnline) ...[
+              Text(
+                [if (b.rejectionReason.isNotEmpty) b.rejectionReason, if (b.isOnline) 'Your payment will be refunded.'].join(' '),
+                style: const TextStyle(fontSize: 12.5, color: AppColors.red800, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Pre Booking', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                  Text('#${b.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                ]),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(b.isOnline ? 'Paid online' : 'Pay on delivery', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                Text(_rupees(b.total.toDouble()), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
+              ]),
+            ]),
+            if (b.createdAt != null) ...[
+              const SizedBox(height: 8),
+              Text('Placed ${formatDmyTime(b.createdAt!)}', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+// ───────────────────────── Pre Booking details ─────────────────────────
+// Same look as a grocery order's page (header, progress, items + bill, address, payment, help), fed by the Pre Booking.
+
+/// A Pre Booking's page. It is found in the customer's own Pre Booking list (there is no separate detail call).
+class PreBookingDetailScreen extends ConsumerStatefulWidget {
+  const PreBookingDetailScreen({super.key, required this.orderNumber});
+  final String orderNumber;
+
+  @override
+  ConsumerState<PreBookingDetailScreen> createState() => _PreBookingDetailScreenState();
+}
+
+class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen> {
+  String get orderNumber => widget.orderNumber;
+  Timer? _poll;
+  bool _cancelling = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The vendor accepts / schedules it: re-read quietly every 5 s (and the linked order every 5 s once it exists).
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted) return;
+      final list = ref.read(myPreBookingsProvider);
+      final b = list.valueOrNull?.where((x) => x.orderNumber == orderNumber).firstOrNull;
+      if ((b == null || b.isActive || !(b.fulfilledOrderNumber ?? '').isNotEmpty) && !list.isLoading) ref.invalidate(myPreBookingsProvider);
+      final linked = b?.fulfilledOrderNumber ?? '';
+      if (linked.isNotEmpty && !ref.read(groceryOrdersProvider).isLoading) ref.invalidate(groceryOrdersProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  /// Cancels the pre-booking itself while it is still waiting for the vendor (online payments are refunded).
+  Future<void> _cancelBooking(PreBooking b) async {
+    final reason = await _askCancelReason(
+      context,
+      title: 'Cancel this Pre Booking?',
+      note: b.isOnline ? 'Your online payment will be refunded to the original payment method.' : 'No payment has been taken.',
+      keep: 'Keep booking',
+      confirm: 'Cancel Pre Booking',
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _cancelling = true);
+    final r = await ref.read(preBookingRepositoryProvider).cancel(b.id, reason: reason);
+    if (!mounted) return;
+    setState(() => _cancelling = false);
+    switch (r) {
+      case Success():
+        AppToast.show(context, 'Pre Booking cancelled.', type: AppToastType.success);
+        ref.invalidate(myPreBookingsProvider);
+      case Failure(:final error):
+        AppToast.show(context, ErrorManager.present(error).body, type: AppToastType.error);
+        ref.invalidate(myPreBookingsProvider);
+    }
+  }
+
+  /// Cancels the delivery order made from this pre-booking, exactly like cancelling any normal order.
+  Future<void> _cancelLinked(GroceryOrder o) async {
+    final reason = await _askCancelReason(context);
+    if (reason == null || !mounted) return;
+    setState(() => _cancelling = true);
+    final r = await ref.read(groceryOrdersRepositoryProvider).cancel(o.orderNumber, reason: reason);
+    if (!mounted) return;
+    setState(() => _cancelling = false);
+    switch (r) {
+      case Success():
+        AppToast.show(context, 'Order cancelled.', type: AppToastType.success);
+        ref.invalidate(groceryOrdersProvider);
+        ref.invalidate(myPreBookingsProvider);
+      case Failure(:final error):
+        AppToast.show(context, ErrorManager.present(error).body, type: AppToastType.error);
+    }
+  }
+
+  // Two Pre Booking steps, then the same five steps every order has.
+  static final _lineInfo = <StageInfo>[
+    const StageInfo(OrderStage.confirmed, 'Pre Booking placed', 'Waiting for our team to approve it', Icons.event_note_outlined),
+    const StageInfo(OrderStage.confirmed, 'Pre Booking accepted', 'We will arrange your items for the day you chose', Icons.verified_outlined),
+    ...kOrderStages,
+  ];
+
+  // (kept for reference of the server statuses)
+  static const _stepsInfo = <(String, String, String, IconData)>[
+    ('BOOKED', 'Booking placed', 'Waiting for our team to review it', Icons.event_note_outlined),
+    ('ACCEPTED', 'Booking accepted', 'We will arrange your items for the day you chose', Icons.verified_outlined),
+    ('MOVED_TO_SLOT', 'Scheduled for delivery', 'Your delivery slot is locked in', Icons.schedule_outlined),
+    ('FULFILLED', 'Delivered', 'Your Pre Booking is now an order', Icons.home_outlined),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final async = ref.watch(myPreBookingsProvider);
+    final found = async.valueOrNull?.where((b) => b.orderNumber == orderNumber).firstOrNull;
+    final linkedNo = found?.fulfilledOrderNumber ?? '';
+    final linkedOrder = linkedNo.isEmpty ? null : (ref.watch(groceryOrdersProvider).valueOrNull ?? const <GroceryOrder>[]).where((o) => o.orderNumber == linkedNo).firstOrNull;
+    return GroceryTheme(
+      child: Scaffold(
+        backgroundColor: _page,
+        appBar: _bar(context, 'Pre Booking #$orderNumber'),
+        body: found == null
+            ? (async.isLoading
+                ? const LoadingState()
+                : async.hasError
+                    ? ErrorState.from(async.error, onRetry: () => ref.invalidate(myPreBookingsProvider))
+                    : const EmptyState(icon: Icons.event_busy_outlined, title: 'Pre Booking not found', body: 'It may have been removed. Pull to refresh your bookings.'))
+            : Column(children: [
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      ref.invalidate(myPreBookingsProvider);
+                      await ref.read(myPreBookingsProvider.future).catchError((_) => <PreBooking>[]);
+                    },
+                    child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: _sections(context, found, linkedOrder)),
+                  ),
+                ),
+                if ((linkedOrder != null && linkedOrder.canCancel) || (linkedOrder == null && found.status.toUpperCase() == 'BOOKED'))
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(foregroundColor: AppColors.red800, side: const BorderSide(color: Color(0xFFFFCDD2)), padding: const EdgeInsets.symmetric(vertical: 14)),
+                          onPressed: _cancelling ? null : () => linkedOrder != null ? _cancelLinked(linkedOrder) : _cancelBooking(found),
+                          child: _cancelling
+                              ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                              : Text(linkedOrder != null ? 'Cancel order' : 'Cancel Pre Booking'),
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
+      ),
+    );
+  }
+
+  List<Widget> _sections(BuildContext context, PreBooking b, GroceryOrder? o) {
+    final st = _preBookState(b, o);
+    final dateText = b.date == null ? '' : '${_shortDate(b.date!)}${b.date!.year == DateTime.now().year ? '' : ' ${b.date!.year}'}';
+    final slot = [dateText, b.slotWindow].where((e) => e.isNotEmpty).join(', ');
+    final linked = b.fulfilledOrderNumber;
+    final sub = b.items.fold<double>(0, (a, i) => a + i.lineAmount.toDouble());
+    final total = b.total.toDouble();
+    final unpaidCod = !b.isOnline && b.paymentStatus.toUpperCase() != 'PAID';
+    return [
+      _Card(
+        margin: EdgeInsets.zero,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            _StatusChip(st.stage, label: st.label),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(20)),
+              child: const Text('Pre-booked', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _green)),
+            ),
+            if (b.paymentStatusLabel.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(20)),
+                child: Text('Payment: ${b.paymentStatusLabel}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          Text('Pre Booking #${b.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.navy)),
+          if (slot.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _Meta('Delivery', slot),
+          ],
+          if (b.createdAt != null) ...[
+            const SizedBox(height: 6),
+            Text('Placed ${formatDmyTime(b.createdAt!)}', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+          ],
+        ]),
+      ),
+      const SizedBox(height: 12),
+      if (b.isRejected || b.isCancelled || st.stage == OrderStage.cancelled)
+        _Card(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _SectionTitle(b.isRejected ? 'We could not fulfil this booking' : 'This booking was cancelled'),
+            Text(
+              [
+                if (b.rejectionReason.isNotEmpty) b.rejectionReason,
+                if (b.isOnline) 'Your online payment will be refunded to the original payment method.' else 'No payment was taken.',
+              ].join(' '),
+              style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary),
+            ),
+          ]),
+        )
+      else
+        _Card(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _SectionTitle('Booking progress', sub: slot.isEmpty ? null : 'Delivery: $slot'),
+            for (var i = 0; i < _lineInfo.length; i++)
+              _TimelineRow(
+                info: _lineInfo[i],
+                index: i,
+                done: i < st.step || st.stage == OrderStage.delivered,
+                current: i == st.step && st.stage != OrderStage.delivered,
+                last: i == _lineInfo.length - 1,
+              ),
+          ]),
+        ),
+      // Once the vendor has made the delivery order, tracking is exactly the normal order's: delivery code, the rider
+      // with a live map while out for delivery, and the "Track live on map" button before that.
+      if (linked != null && linked.isNotEmpty && !b.isRejected && !b.isCancelled && st.stage != OrderStage.cancelled) ...[
+        if (o != null && o.showOtp) _OtpCard(otp: o.deliveryOtp!),
+        if (o != null && o.isActive && !o.takeaway && !o.cancellationPending && (o.stage == OrderStage.outForDelivery || o.rider != null))
+          _RiderCard(
+            order: o,
+            arrived: o.stage == OrderStage.outForDelivery &&
+                ref.watch(trackingProvider(TrackingArgs(identifier: linked, trackingToken: null))).hasArrived,
+          )
+        else
+          _Card(
+            child: Row(children: [
+              const Icon(Icons.local_shipping_outlined, color: _green),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  o != null && o.stage == OrderStage.delivered ? 'Delivered' : 'Your delivery order is created',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+              ),
+              const SizedBox(width: 8),
+              // The app's default FilledButton is full-width; inside a Row that squeezed the text to nothing.
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _green,
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => o != null && o.isActive && !o.takeaway
+                    ? context.push('/track/$linked')
+                    : context.push('/grocery-orders/$linked'),
+                child: Text(o != null && o.isActive && !o.takeaway ? 'Track live' : 'View order'),
+              ),
+            ]),
+          ),
+      ],
+      _Card(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _SectionTitle('Items in this booking (${b.items.length})'),
+          for (final i in b.items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                _LineImage(productId: i.sellerProductId),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(i.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                    Text('${i.sizeText.isEmpty ? '' : '${i.sizeText} · '}Qty ${i.quantity}', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                  ]),
+                ),
+                Text(_rupees(i.lineAmount.toDouble()), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+              ]),
+            ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: BillDetailsSection(
+          rows: [
+            BillRow('Item total', _rupees(sub)),
+            if ((total - sub).abs() > 0.009) BillRow(total > sub ? 'Other charges' : 'Discount', '${total > sub ? '+' : '-'}${_rupees((total - sub).abs())}', kind: total > sub ? BillRowKind.normal : BillRowKind.discount),
+          ],
+          totalLabel: unpaidCod ? 'Amount to pay on delivery' : 'Bill total',
+          totalValue: _rupees(total),
+        ),
+      ),
+      _InfoCard(icon: Icons.location_on_outlined, title: 'Delivery address', body: b.deliveryAddress.isEmpty ? 'Not available' : b.deliveryAddress),
+      _InfoCard(
+        icon: Icons.payments_outlined,
+        title: 'Payment method',
+        body: '${b.isOnline ? 'Paid online' : 'Cash on Delivery'}${b.paymentStatusLabel.isEmpty ? '' : ' (${b.paymentStatusLabel})'}',
+      ),
+      _HelpCard(),
+    ];
+  }
 }

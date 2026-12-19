@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../features/prebooking/domain/prebooking_cart.dart' show preBookCartCountProvider;
 import '../../core/navigation/safe_back.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
@@ -14,6 +15,7 @@ import '../layout/responsive.dart';
 import '../providers/bottom_nav_visibility_provider.dart';
 import '../theme/app_colors.dart';
 import 'motion.dart';
+import 'cart_fly.dart';
 import '../../features/coverage/presentation/app_access_gate.dart';
 
 /// Main app shell with bottom navigation bar.
@@ -167,10 +169,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Live order/booking updates over WebSocket while a customer is signed in (polling stays as fallback).
     ref.watch(customerLiveUpdatesProvider);
     final cartItems = ref.watch(cartProvider);
-    final totalCartCount = cartItems.fold<int>(
-      0,
-      (sum, item) => sum + item.quantity,
-    );
+    final int preBookCount = ref.watch(preBookCartCountProvider);
+    final int totalCartCount = cartItems.fold<int>(0, (sum, item) => sum + item.quantity) + preBookCount;
     // Added 2026-09-30 per explicit request ("In the Home page of both
     // Groceries and Services only the footer should show otherwise
     // hidden... make it smooth animation"): Home toggles this on its own
@@ -472,6 +472,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         ],
       );
     }
+
+    // The spot add-to-cart animations fly to (see cart_fly.dart); it pops when a product lands.
+    if (tab.isCartTab) icon = KeyedSubtree(key: cartTabKey, child: CartIconPop(child: icon));
+    if (tab.route == AppRoutes.myBookings) icon = KeyedSubtree(key: bookingsTabKey, child: CartIconPop(signal: bookingsLanded, child: icon));
 
     // Screen readers: announce each tab as a button with its name, whether it is selected and the cart count.
     return Semantics(

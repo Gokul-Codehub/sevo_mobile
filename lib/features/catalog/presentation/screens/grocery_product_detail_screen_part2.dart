@@ -158,6 +158,8 @@ class _ProductGalleryState extends State<_ProductGallery> {
   final PageController _controller = PageController();
   int _page = 0;
   Timer? _timer;
+  // The tapped card's photo flies into the first picture here (and back when leaving).
+  final Object? _heroTag = ProductHeroTag.take();
 
   /// Photos advance on their own every few seconds; a touch restarts the
   /// countdown so a customer swiping isn't fought by the timer.
@@ -199,8 +201,14 @@ class _ProductGalleryState extends State<_ProductGallery> {
     super.dispose();
   }
 
-  Widget _image(String? url) {
+  Widget _image(String? url, {bool first = false}) {
     final p = widget.product;
+    final img = _plainImage(url, p);
+    final tag = _heroTag;
+    return first && tag != null ? Hero(tag: tag, child: img) : img;
+  }
+
+  Widget _plainImage(String? url, ServiceItem p) {
     // The whole pack stays visible (contain) with breathing room around it, like quick-commerce product pages.
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 64, 28, 46),
@@ -221,7 +229,7 @@ class _ProductGalleryState extends State<_ProductGallery> {
   @override
   Widget build(BuildContext context) {
     final urls = widget.urls;
-    if (urls.length <= 1) return _image(urls.isEmpty ? null : urls.first);
+    if (urls.length <= 1) return _image(urls.isEmpty ? null : urls.first, first: true);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -231,7 +239,7 @@ class _ProductGalleryState extends State<_ProductGallery> {
             controller: _controller,
             itemCount: urls.length,
             onPageChanged: (i) => setState(() => _page = i),
-            itemBuilder: (_, i) => _image(urls[i]),
+            itemBuilder: (_, i) => _image(urls[i], first: i == 0),
           ),
         ),
         Positioned(
@@ -552,6 +560,29 @@ class _BottomActions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!product.inStock) debugPrint('[PreBook] product page: item id=${product.id} (seller id ${product.id - kMarketplaceCartIdOffset})');
+    if (!product.inStock && product.id >= kMarketplaceCartIdOffset && ref.watch(isPreBookableProvider(product.id - kMarketplaceCartIdOffset))) {
+      final sellerId = product.id - kMarketplaceCartIdOffset;
+      final preBook = FilledButton.icon(
+        onPressed: () => context.push('/prebooking?product=$sellerId'),
+        icon: const Icon(Icons.event_available_rounded, size: 19),
+        label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Pre-book', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800))),
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFF157038),
+          foregroundColor: Colors.white,
+          minimumSize: Size.fromHeight(_h),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(_h / 2)),
+        ),
+      );
+      // Both choices side by side: wait for it to come back, or book it ahead.
+      if (!NotifyMeButton.supports(product)) return preBook;
+      return Row(children: [
+        Expanded(child: NotifyMeButton(product: product, height: _h, compact: true)),
+        const SizedBox(width: 10),
+        Expanded(child: preBook),
+      ]);
+    }
     if (!product.inStock && NotifyMeButton.supports(product)) return NotifyMeButton(product: product, height: _h);
     if (!product.inStock) {
       return Container(
@@ -583,7 +614,7 @@ class _BottomActions extends ConsumerWidget {
             child: FilledButton(
               onPressed: () {
                 ref.read(cartProvider.notifier).addService(product);
-                AppToast.addedToCart(context, product.title);
+                AppToast.addedToCart(context, product.title, imageUrl: product.imageUrl);
               },
               style: FilledButton.styleFrom(
                 backgroundColor: _gpGreen,
@@ -632,7 +663,7 @@ class _BottomActions extends ConsumerWidget {
                     ? () => AppToast.show(context, 'Only ${product.maxQuantity} in stock', type: AppToastType.error)
                     : () {
                         ref.read(cartProvider.notifier).updateQuantity(product.id, quantityInCart + 1);
-                        AppToast.addedToCart(context, product.title);
+                        AppToast.addedToCart(context, product.title, imageUrl: product.imageUrl);
                       },
               ),
             ],

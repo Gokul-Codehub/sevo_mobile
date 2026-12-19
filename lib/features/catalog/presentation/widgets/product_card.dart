@@ -3,12 +3,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'product_image_slider.dart';
+
 import 'product_variant_sheet.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/app_toast.dart';
 import '../../../booking/domain/cart_notifier.dart';
 import '../../domain/catalog_models.dart';
 import '../../../../shared/widgets/motion.dart';
+
+/// Lets a tapped product card's photo grow into the product page and shrink back on return. Each card on screen
+/// has its own tag (the same product can appear in several rails), and the page it opens picks it up once.
+class ProductHeroTag {
+  ProductHeroTag._();
+  static Object? pending;
+  static Object? take() {
+    final t = pending;
+    pending = null;
+    return t;
+  }
+}
+
 
 /// Amazon/Flipkart-style product tile: the image dominates the top of the
 /// card, with a compact name/price/rating block underneath. Used for
@@ -39,6 +53,15 @@ class ProductCardStyle {
   final bool shadow;
 }
 
+/// Lets a screen reuse [ProductCard] with its own basket (Pre Booking): the card keeps its look, and the Add notch
+/// reads/writes this instead of the normal cart. A card given this is also always "available" (pre-booking is for
+/// items that are out of stock today).
+class CardAddOverride {
+  const CardAddOverride({required this.quantityOf, required this.setQuantity});
+  final int Function(WidgetRef ref) quantityOf;
+  final void Function(WidgetRef ref, int quantity) setQuantity;
+}
+
 class ProductCard extends ConsumerWidget {
   const ProductCard({
     super.key,
@@ -49,8 +72,10 @@ class ProductCard extends ConsumerWidget {
     this.showDiscount = true,
     this.showAddButton = true,
     this.style,
+    this.addOverride,
   });
 
+  final CardAddOverride? addOverride;
   final ProductCardStyle? style;
   final ServiceItem service;
   final VoidCallback? onTap;
@@ -289,7 +314,7 @@ class ProductCard extends ConsumerWidget {
                       ),
                     ),
                   ),
-                if (!service.inStock)
+                if (!service.inStock && addOverride == null)
                   Container(
                     color: Colors.black.withValues(alpha: 0.45),
                     alignment: Alignment.center,
@@ -438,11 +463,16 @@ class ProductCard extends ConsumerWidget {
     // consume their own taps first, so wrapping the whole card doesn't
     // interfere with them.
     return GestureDetector(
-      onTap:
-          onTap ?? () => context.push('/products/$_safeSlug', extra: service),
+      onTap: onTap ??
+          () {
+            ProductHeroTag.pending = _heroTag(context);
+            context.push('/products/$_safeSlug', extra: service);
+          },
       child: PressScale(child: _groceryCardBody(quantityInCart, accent, context, ref)),
     );
   }
+
+  Object _heroTag(BuildContext context) => 'phero-${service.id}-${identityHashCode(context)}';
 
   Widget _groceryCardBody(
     int quantityInCart,
@@ -452,7 +482,7 @@ class ProductCard extends ConsumerWidget {
   ) {
     // The reference design cuts a notch out of the card's bottom-right
     // corner and seats the Add button in it (with a soft white ring).
-    final notch = showAddButton && showImage && service.inStock;
+    final notch = showAddButton && showImage && (service.inStock || addOverride != null);
     final nW = notch ? _notchW : 0.0;
     // Align first: grids hand the card a tight cell height that is a little
     // taller than its content, which left the notch button (anchored to the
@@ -487,9 +517,12 @@ class ProductCard extends ConsumerWidget {
                           children: [
                             Container(
                               color: AppColors.background,
-                              child: ProductImageSlider(
-                                service: service,
-                                fit: BoxFit.cover,
+                              child: Hero(
+                                tag: _heroTag(context),
+                                child: ProductImageSlider(
+                                  service: service,
+                                  fit: BoxFit.cover,
+                                ),
                               ),
                             ),
                             // "% OFF" corner badge: every grocery card shows the real discount (only when the MRP is
@@ -553,7 +586,7 @@ class ProductCard extends ConsumerWidget {
                                   ),
                                 ),
                               ),
-                            if (!service.inStock)
+                            if (!service.inStock && addOverride == null)
                               Container(
                                 color: Colors.black.withValues(alpha: 0.45),
                                 alignment: Alignment.center,
@@ -772,7 +805,7 @@ class ProductCard extends ConsumerWidget {
             height: _notchH,
             child: Align(
               alignment: Alignment.bottomCenter,
-              child: _NotchAddButton(service: service),
+              child: _NotchAddButton(service: service, control: addOverride),
             ),
           ),
       ],
@@ -846,7 +879,7 @@ class QuickAddControl extends ConsumerWidget {
           behavior: HitTestBehavior.opaque,
           onTap: () {
             ref.read(cartProvider.notifier).addService(service);
-            AppToast.addedToCart(context, service.title);
+            AppToast.addedToCart(context, service.title, imageUrl: service.imageUrl);
           },
           child: Container(
             height: 28,
@@ -925,7 +958,7 @@ class QuickAddControl extends ConsumerWidget {
                     ref
                         .read(cartProvider.notifier)
                         .updateQuantity(service.id, quantityInCart + 1);
-                    AppToast.addedToCart(context, service.title);
+                    AppToast.addedToCart(context, service.title, imageUrl: service.imageUrl);
                   },
             borderRadius: const BorderRadius.horizontal(
               right: Radius.circular(18),
@@ -1030,19 +1063,19 @@ class _NotchedCardPainter extends CustomPainter {
 /// a cart icon ("Add") inside a soft white ring; once the pack is in the cart
 /// it becomes a compact - qty + stepper.
 class _NotchAddButton extends ConsumerWidget {
-  const _NotchAddButton({required this.service});
+  const _NotchAddButton({required this.service, this.control});
   final ServiceItem service;
+  final CardAddOverride? control;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final qty =
-        ref
-            .watch(cartProvider)
-            .where((i) => i.service.id == service.id)
-            .firstOrNull
-            ?.quantity ??
-        0;
-    final atMax = qty >= service.maxQuantity;
+    final ov = control;
+    final qty = ov != null
+        ? ov.quantityOf(ref)
+        : ref.watch(cartProvider).where((i) => i.service.id == service.id).firstOrNull?.quantity ?? 0;
+    // Pre Booking is for items with no stock today, so the shelf stock is no limit there (the basket caps at 99).
+    final maxQty = ov != null ? 99 : service.maxQuantity;
+    final atMax = qty >= maxQty;
     const gradient = _addGradient;
     Widget inner;
     if (qty == 0) {
@@ -1051,8 +1084,12 @@ class _NotchAddButton extends ConsumerWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
+            if (ov != null) {
+              ov.setQuantity(ref, 1);
+              return;
+            }
             ref.read(cartProvider.notifier).addService(service);
-            AppToast.addedToCart(context, service.title);
+            AppToast.addedToCart(context, service.title, imageUrl: service.imageUrl);
           },
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -1108,9 +1145,9 @@ class _NotchAddButton extends ConsumerWidget {
             children: [
               btn(
                 Icons.remove,
-                () => ref
-                    .read(cartProvider.notifier)
-                    .updateQuantity(service.id, qty - 1),
+                () => ov != null
+                    ? ov.setQuantity(ref, qty - 1)
+                    : ref.read(cartProvider.notifier).updateQuantity(service.id, qty - 1),
               ),
               Text(
                 '$qty',
@@ -1125,14 +1162,18 @@ class _NotchAddButton extends ConsumerWidget {
                 atMax
                     ? () => AppToast.show(
                         context,
-                        'Only ${service.maxQuantity} in stock',
+                        'Only $maxQty in stock',
                         type: AppToastType.error,
                       )
                     : () {
+                        if (ov != null) {
+                          ov.setQuantity(ref, qty + 1);
+                          return;
+                        }
                         ref
                             .read(cartProvider.notifier)
                             .updateQuantity(service.id, qty + 1);
-                        AppToast.addedToCart(context, service.title);
+                        AppToast.addedToCart(context, service.title, imageUrl: service.imageUrl);
                       },
                 dim: atMax,
               ),

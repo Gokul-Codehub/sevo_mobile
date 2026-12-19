@@ -1,3 +1,5 @@
+import '../../../booking/domain/cart_warehouse.dart' show kMarketplaceCartIdOffset;
+import '../../../prebooking/data/prebooking_repository.dart' show isPreBookableProvider;
 import '../../domain/recently_viewed.dart';
 import '../../../../shared/layout/responsive.dart';
 import 'dart:async';
@@ -105,7 +107,7 @@ class GroceryProductDetailScreen extends ConsumerWidget {
           child: Column(
             children: [
               AppBar(backgroundColor: Colors.white, foregroundColor: AppColors.textPrimary, elevation: 0.5),
-              const Expanded(child: Center(child: CircularProgressIndicator())),
+              const Expanded(child: ProductPageSkeleton()),
             ],
           ),
         ),

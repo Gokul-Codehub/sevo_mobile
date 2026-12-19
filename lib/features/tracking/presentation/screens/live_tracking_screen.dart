@@ -175,7 +175,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
     if (id == null || id <= 0 || t.isTerminal || t.hasArrived) return;
     if (!kTrackingTransitStatuses.contains(normalizeTrackingStatus(t.status))) return;
     final eta = _roadRouteEtaMinutes ?? t.etaMinutes;
-    final grocery = !t.isLogistics && (t.isGrocery || (widget.booking?.isGroceryBooking ?? false));
+    final grocery = !t.isLogistics && (t.isGrocery || _isGroceryNumber || (widget.booking?.isGroceryBooking ?? false));
     final name = t.technicianName ?? widget.booking?.technician?.name;
     NotificationService.instance.showLive(
       bookingId: id,
@@ -255,10 +255,14 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
         trackingToken: widget.booking?.trackingIdentifier,
       );
 
+  /// Grocery / marketplace orders are numbered MKT...; knowing that up front avoids a flash of the Technician wording
+  /// while the first tracking data is still loading.
+  bool get _isGroceryNumber => widget.identifier.toUpperCase().startsWith('MKT');
+
   @override
   Widget build(BuildContext context) {
     final tracking = ref.watch(trackingProvider(_trackingArgs));
-    final grocery = !tracking.isLogistics && (tracking.isGrocery || (widget.booking?.isGroceryBooking ?? false));
+    final grocery = !tracking.isLogistics && (tracking.isGrocery || _isGroceryNumber || (widget.booking?.isGroceryBooking ?? false));
     final hasLiveData = tracking.hasLiveData;
     final techPos = hasLiveData
         ? LatLng(tracking.technicianLat!, tracking.technicianLng!)

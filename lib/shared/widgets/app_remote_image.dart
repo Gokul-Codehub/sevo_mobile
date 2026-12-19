@@ -175,7 +175,9 @@ class AppRemoteImage extends StatelessWidget {
         fit: fit,
         memCacheWidth: targetCacheWidth,
         memCacheHeight: targetCacheHeight,
-        fadeInDuration: const Duration(milliseconds: 120),
+        fadeInDuration: const Duration(milliseconds: 260),
+        fadeInCurve: Curves.easeOut,
+        fadeOutDuration: const Duration(milliseconds: 120),
         placeholder: (context, url) => fallbackWidget ?? ShimmerBox(
           width: width,
           height: height,

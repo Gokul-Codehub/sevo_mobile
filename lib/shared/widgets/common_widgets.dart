@@ -451,3 +451,55 @@ class BookingStatusChip extends StatelessWidget {
     );
   }
 }
+
+
+/// Full-page placeholder shaped like a product page (photo, title, price, buttons): shown instead of a spinner.
+class ProductPageSkeleton extends StatelessWidget {
+  const ProductPageSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShimmerCard(height: 280, borderRadius: 16),
+          SizedBox(height: 18),
+          ShimmerLine(width: 220, height: 18),
+          SizedBox(height: 10),
+          ShimmerLine(width: 120, height: 14),
+          SizedBox(height: 18),
+          ShimmerLine(width: 90, height: 26),
+          Spacer(),
+          Row(children: [
+            Expanded(child: ShimmerCard(height: 48, borderRadius: 24)),
+            SizedBox(width: 12),
+            Expanded(child: ShimmerCard(height: 48, borderRadius: 24)),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// Two-column grid of card placeholders for product lists while they load.
+class ProductGridSkeleton extends StatelessWidget {
+  const ProductGridSkeleton({super.key, this.rows = 4});
+  final int rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(12),
+      itemCount: rows,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (_, __) => const Row(children: [
+        Expanded(child: ShimmerCard(height: 210, borderRadius: 14)),
+        SizedBox(width: 12),
+        Expanded(child: ShimmerCard(height: 210, borderRadius: 14)),
+      ]),
+    );
+  }
+}

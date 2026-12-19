@@ -15,7 +15,10 @@ const int _marketplaceOffset = 800000000;
 /// Shown instead of "Add to cart" on a sold-out grocery product: "Notify me when it is back".
 /// The server sends one push when the product is back in stock (and none if the customer taps again to cancel).
 class NotifyMeButton extends ConsumerStatefulWidget {
-  const NotifyMeButton({super.key, required this.product, this.height = 54});
+  const NotifyMeButton({super.key, required this.product, this.height = 54, this.compact = false});
+
+  /// Half-width variant (sits beside another button): shorter label.
+  final bool compact;
 
   final ServiceItem product;
   final double height;
@@ -91,11 +94,15 @@ class _NotifyMeButtonState extends ConsumerState<NotifyMeButton> {
       child: FilledButton.icon(
         onPressed: _busy ? null : _toggle,
         icon: Icon(on ? Icons.notifications_active : Icons.notifications_none, size: 20),
-        label: Text(on ? "We'll notify you (tap to cancel)" : 'Notify me when back',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(on ? (widget.compact ? 'Notifying (cancel)' : "We'll notify you (tap to cancel)") : (widget.compact ? 'Notify me' : 'Notify me when back'),
+              style: TextStyle(fontSize: widget.compact ? 14 : 15, fontWeight: FontWeight.w800)),
+        ),
         style: FilledButton.styleFrom(
           backgroundColor: on ? AppColors.swatchEDF0F5 : AppColors.primary,
           foregroundColor: on ? AppColors.textPrimary : Colors.white,
+          padding: widget.compact ? const EdgeInsets.symmetric(horizontal: 10) : null,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(widget.height / 2)),
         ),
       ),

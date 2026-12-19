@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/navigation/safe_back.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../shared/theme/app_colors.dart';
@@ -520,7 +521,7 @@ class _DropLocationPickerScreenState extends ConsumerState<DropLocationPickerScr
             right: 12,
             child: Row(
               children: [
-                _circleButton(Icons.arrow_back_rounded, () => context.pop()),
+                _circleButton(Icons.arrow_back_rounded, () => context.goBack()),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Container(

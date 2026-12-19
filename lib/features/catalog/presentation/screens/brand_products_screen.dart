@@ -31,7 +31,7 @@ class BrandProductsScreen extends ConsumerWidget {
         ),
       ),
       body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const ProductGridSkeleton(),
         error: (_, __) => Center(
           child: EmptyStateWidget(
             title: 'Could not load products',

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/navigation/safe_back.dart';
 
 import '../../../../shared/theme/app_colors.dart';
 import '../../../logistics/domain/logistics_providers.dart';
@@ -174,7 +175,7 @@ class _GuestLocationPickerScreenState extends ConsumerState<GuestLocationPickerS
         scrolledUnderElevation: 0,
         centerTitle: true,
         title: const Text('Choose your location', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
-        leading: BackButton(onPressed: () => context.pop()),
+        leading: BackButton(onPressed: () => context.goBack()),
       ),
       body: SafeArea(
         child: ListView(

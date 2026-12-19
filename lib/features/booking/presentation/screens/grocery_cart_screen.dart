@@ -1,3 +1,5 @@
+import '../../../prebooking/presentation/prebook_cart_banner.dart';
+import '../../../prebooking/presentation/stock_rescue.dart';
 import '../../../../shared/utils/address_text.dart';
 import '../../../orders/presentation/buy_it_again_strip.dart';
 import '../../../auth/domain/auth_return.dart';
@@ -82,7 +84,10 @@ List<DateTime> _nextThreeDeliveryDates() {
 
 /// Authoritative Quick Commerce Grocery Cart & Checkout Screen matching calservices_web.
 class GroceryCartScreen extends ConsumerStatefulWidget {
-  const GroceryCartScreen({super.key});
+  const GroceryCartScreen({super.key, this.tabs});
+
+  /// Groceries | Pre-book tab bar shown under the app bar (null when Pre Booking is unavailable).
+  final PreferredSizeWidget? tabs;
 
   @override
   ConsumerState<GroceryCartScreen> createState() => _GroceryCartScreenState();
@@ -413,6 +418,10 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
   @override
   void initState() {
     super.initState();
+    // Something in the cart sold out since it was added: offer to pre-book it instead (once per item per session).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_isTakeaway) offerPreBookForOutOfStock(context, ref);
+    });
     // No "Turn on Location" popup here any more: the cart already shows the delivery address (chosen when the
     // customer set up the app and shown at the top), so the popup only interrupted checkout every time GPS was off.
     // Fixed 2026-10-06 ("set the minimum order in the admin page it does
@@ -477,6 +486,18 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null || !user.hasMobileNumber) {
       AppToast.show(context, 'Please add your mobile number in Profile so the delivery partner can reach you.', type: AppToastType.error);
+      return;
+    }
+    // Out-of-stock items that can be pre-booked must be sorted out (move / remove) before paying.
+    if (!takeaway && !await offerPreBookForOutOfStock(context, ref, force: true)) {
+      if (context.mounted) AppToast.show(context, 'Please move or remove the out-of-stock items to continue.', type: AppToastType.error);
+      return;
+    }
+    if (!context.mounted) return;
+    final nowQty = ref.read(cartProvider).fold<int>(0, (a, i) => a + i.quantity);
+    if (nowQty != items.fold<int>(0, (a, i) => a + i.quantity)) {
+      // The cart changed (items moved to Pre-book or removed): let the customer review the new total first.
+      AppToast.show(context, 'Your cart was updated. Please review it and tap Proceed to Pay again.', type: AppToastType.info);
       return;
     }
     // Show the customer the server's price BEFORE anything is charged: if it differs from what the cart displays (a seller
@@ -1166,6 +1187,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
         backgroundColor: Colors.white,
         appBar: AppBar(
           title: const Text('My Cart'),
+          bottom: widget.tabs,
         ),
         body: Center(
           child: SingleChildScrollView(
@@ -1252,6 +1274,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     return Scaffold(
       backgroundColor: AppColors.swatchF8F4EF,
       appBar: AppBar(
+        bottom: widget.tabs,
         backgroundColor: AppColors.swatchF8F4EF,
         elevation: 0,
         scrolledUnderElevation: 0.5,
@@ -1381,6 +1404,8 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                 ),
               ),
             ],
+
+            if (!_isTakeaway) const PreBookCartBanner(),
 
             // ── Delivery address (moved up from the fixed bottom bar) / pickup location (Take Away) ──
             if (_isTakeaway) ...[
@@ -1764,12 +1789,24 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                                 InkWell(
                                   onTap: () {
                                     final next = item.quantity - 1;
+                                    final removedAt = ref.read(cartProvider).indexWhere((i) => i.service.id == item.service.id);
                                     ref
                                         .read(cartProvider.notifier)
                                         .updateQuantity(
                                           item.service.id,
                                           next,
                                         );
+                                    if (next <= 0) {
+                                      // Removed by mistake? One tap brings it back.
+                                      final removed = item;
+                                      AppToast.show(
+                                        context,
+                                        '${removed.service.title} removed',
+                                        type: AppToastType.info,
+                                        actionLabel: 'Undo',
+                                        onAction: () => ref.read(cartProvider.notifier).restoreLine(removed, removedAt < 0 ? 0 : removedAt),
+                                      );
+                                    }
                                     final pid = marketplaceProductIdOf(item);
                                     if (pid != null &&
                                         _stockCaps.containsKey(pid) &&

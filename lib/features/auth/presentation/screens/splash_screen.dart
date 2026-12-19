@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../prebooking/data/prebooking_repository.dart' show preBookProductsProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -63,6 +64,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   /// Start-up work, run in parallel with the animation. Errors and time-outs are ignored: Home handles them itself.
   Future<void> _prepare() async {
     // Start just AFTER the first animation frames so reading storage and parsing JSON cannot make the opening stutter.
+    // Saved addresses and the Pre Booking list only read storage / the network, so start them with the first frame.
+    ref.read(addressListProvider);
+    ref.read(preBookProductsProvider);
     await Future<void>.delayed(const Duration(milliseconds: 150));
     if (!mounted) return;
     // Reloads Home's settings / categories when the background refresh finds newer data than the saved copy.

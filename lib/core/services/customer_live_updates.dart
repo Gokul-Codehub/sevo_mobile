@@ -10,6 +10,7 @@ import '../../config/env.dart';
 import '../../features/auth/domain/auth_notifier.dart';
 import '../../features/booking/domain/booking_providers.dart';
 import '../../features/orders/data/grocery_orders_repository.dart';
+import '../../features/prebooking/data/prebooking_repository.dart' show myPreBookingsProvider;
 import '../storage/secure_storage.dart';
 import '../utils/app_logger.dart';
 
@@ -104,6 +105,7 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
     if (_disposed) return;
     _ref.invalidate(groceryOrdersProvider);
     _ref.invalidate(groceryOrderProvider);
+    _ref.invalidate(myPreBookingsProvider);
     _ref.invalidate(myBookingsProvider);
     _ref.invalidate(bookingDetailProvider);
   }

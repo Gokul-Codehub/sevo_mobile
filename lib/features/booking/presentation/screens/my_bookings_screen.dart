@@ -18,10 +18,13 @@ import '../../domain/booking_providers.dart';
 import '../../domain/mason_rules.dart' show bookingAmountLabel;
 import '../../domain/booking_status.dart' show bookingStatusLabel, isBookingFinished;
 import '../../../orders/data/grocery_orders_repository.dart';
-import '../../../orders/presentation/grocery_orders_screens.dart' show OrderCard;
+import '../../../orders/presentation/grocery_orders_screens.dart' show OrderCard, PreBookingCard;
 import 'booking_detail_screen.dart' show bookingItemImageProvider;
 import '../../../../shared/utils/date_utils.dart';
 import '../../../../shared/widgets/motion.dart';
+import '../../../prebooking/data/prebooking_models.dart';
+import '../../../prebooking/data/prebooking_repository.dart';
+import '../../../prebooking/presentation/prebookings_view.dart';
 
 const Color _mbBg = AppColors.swatchF8F4EF;
 
@@ -34,7 +37,7 @@ class MyBookingsScreen extends ConsumerStatefulWidget {
 }
 
 /// Which booking category the user has selected to view.
-enum _BookingCategoryFilter { all, services, groceries }
+enum _BookingCategoryFilter { all, services, groceries, preBookings }
 
 class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
@@ -56,7 +59,8 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     // before it could finish, so the screen stayed on its loader (or on empty counts).
     // Server load: only re-read a list while something in it can still change (an open booking / order in flight).
     // Finished, cancelled and closed ones never move again, so a customer with only past orders costs no polling.
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) {
+    // 8 s (was 30 s): a status the vendor changes shows up within a few seconds.
+    _poll = Timer.periodic(const Duration(seconds: 8), (_) {
       if (!mounted || !_inForeground) return;
       final bookings = ref.read(myBookingsProvider(null));
       final bookingsLive = bookings.valueOrNull?.any((b) => !isBookingFinished(b.status)) ?? true;
@@ -64,6 +68,9 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
       final orders = ref.read(groceryOrdersProvider);
       final ordersLive = orders.valueOrNull?.any((o) => o.isActive) ?? true;
       if (ordersLive && !orders.isLoading) ref.invalidate(groceryOrdersProvider);
+      final pre = ref.read(myPreBookingsProvider);
+      final preLive = pre.valueOrNull?.any((b) => b.isActive) ?? true;
+      if (preLive && !pre.isLoading) ref.invalidate(myPreBookingsProvider);
     });
   }
 
@@ -91,6 +98,7 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     if (state == AppLifecycleState.resumed) {
       if (!ref.read(myBookingsProvider(null)).isLoading) ref.invalidate(myBookingsProvider(null));
       if (!ref.read(groceryOrdersProvider).isLoading) ref.invalidate(groceryOrdersProvider);
+      if (!ref.read(myPreBookingsProvider).isLoading) ref.invalidate(myPreBookingsProvider);
     }
   }
 
@@ -146,13 +154,15 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
   /// Grocery orders placed through the marketplace checkout (the web store's flow) are listed here with the
   /// bookings, split into Active / History by their delivery status. Services have none, so that filter hides them.
   (List<GroceryOrder>, List<GroceryOrder>) _orders() {
-    if (_categoryFilter == _BookingCategoryFilter.services) return (const [], const []);
+    if (_categoryFilter == _BookingCategoryFilter.services || _categoryFilter == _BookingCategoryFilter.preBookings) return (const [], const []);
     final all = ref.watch(groceryOrdersProvider).valueOrNull ?? const <GroceryOrder>[];
     final q = _query.trim().toLowerCase();
+    final preBookNos = ref.watch(preBookNumberByOrderProvider);
     bool matches(GroceryOrder o) {
       if (q.isEmpty) return true;
       final haystack = [
         o.orderNumber,
+        ?preBookNos[o.orderNumber], // a pre-booked order is found by its PBK number too
         o.stageLabel,
         o.statusLabel,
         o.slot,
@@ -180,19 +190,34 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
         visible.where((b) => !b.isGroceryBooking).toList(),
       _BookingCategoryFilter.groceries =>
         visible.where((b) => b.isGroceryBooking).toList(),
+      _BookingCategoryFilter.preBookings => const <Booking>[],
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    // "My Pre-bookings" from the Pre Booking screens opens this page on the Pre-bookings pill.
+    if (ref.watch(openPreBookingsFilterProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(openPreBookingsFilterProvider.notifier).state = false;
+        setState(() => _categoryFilter = _BookingCategoryFilter.preBookings);
+      });
+    }
     final user = ref.watch(currentUserProvider);
     final bookingsAsync = ref.watch(myBookingsProvider(null));
     final cached = bookingsAsync.valueOrNull;
     // Counts are shown only once BOTH lists have answered: with orders still loading they used to read "(0)".
     final ordersAsync = ref.watch(groceryOrdersProvider);
-    final ordersSettled = _categoryFilter == _BookingCategoryFilter.services || ordersAsync.hasValue || ordersAsync.hasError;
+    final ordersSettled = _categoryFilter == _BookingCategoryFilter.services || _categoryFilter == _BookingCategoryFilter.preBookings || ordersAsync.hasValue || ordersAsync.hasError;
     final counts = (cached == null || !ordersSettled) ? null : _partition(_applyFilter(cached));
     final (activeOrders, pastOrders) = _orders();
+    final preAll = ref.watch(myPreBookingsProvider).valueOrNull ?? const <PreBooking>[];
+    final listedOrders = {for (final o in ref.watch(groceryOrdersProvider).valueOrNull ?? const <GroceryOrder>[]) o.orderNumber};
+    final showPre = _categoryFilter == _BookingCategoryFilter.preBookings || _categoryFilter == _BookingCategoryFilter.all;
+    final hide = _categoryFilter == _BookingCategoryFilter.all ? listedOrders : const <String>{};
+    final preActive = showPre ? PreBookingsView.select(preAll, active: true, query: _query, hideOrderNumbers: hide).length : 0;
+    final preHistory = showPre ? PreBookingsView.select(preAll, active: false, query: _query, hideOrderNumbers: hide).length : 0;
 
     if (user == null) {
       return Scaffold(
@@ -262,11 +287,11 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
                   Tab(
                       text: counts == null
                           ? 'Active'
-                          : 'Active (${counts.$1.length + activeOrders.length})'),
+                          : 'Active (${counts.$1.length + activeOrders.length + preActive})'),
                   Tab(
                       text: counts == null
                           ? 'History'
-                          : 'History (${counts.$2.length + pastOrders.length})'),
+                          : 'History (${counts.$2.length + pastOrders.length + preHistory})'),
                 ],
               ),
             ),
@@ -345,12 +370,18 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     final filteredBookings = _applyFilter(visibleBookings);
     final (upcoming, history) = _partition(filteredBookings);
     final (activeOrders, pastOrders) = _orders();
+    final preAllList = ref.watch(myPreBookingsProvider).valueOrNull ?? const <PreBooking>[];
+    final allMode = _categoryFilter == _BookingCategoryFilter.all;
+    final listedNow = {for (final o in [...activeOrders, ...pastOrders]) o.orderNumber};
+    final preActiveList = allMode ? PreBookingsView.select(preAllList, active: true, query: _query, hideOrderNumbers: listedNow) : const <PreBooking>[];
+    final preHistoryList = allMode ? PreBookingsView.select(preAllList, active: false, query: _query, hideOrderNumbers: listedNow) : const <PreBooking>[];
     final ordersAsync = ref.watch(groceryOrdersProvider);
-    final ordersLoading = _categoryFilter != _BookingCategoryFilter.services && !ordersAsync.hasValue && !ordersAsync.hasError;
+    final ordersLoading = _categoryFilter != _BookingCategoryFilter.services && _categoryFilter != _BookingCategoryFilter.preBookings && !ordersAsync.hasValue && !ordersAsync.hasError;
     Future<void> refresh() async {
       await RefreshRunner.run(context, [
         () => ref.refresh(myBookingsProvider(null).future),
         () => ref.refresh(groceryOrdersProvider.future),
+        () => ref.refresh(myPreBookingsProvider.future),
       ]);
     }
 
@@ -394,7 +425,9 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-          child: Row(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
             children: [
               _CategoryFilterChip(
                 label: 'All',
@@ -402,6 +435,14 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
                 color: AppColors.navy,
                 onTap: () => setState(
                     () => _categoryFilter = _BookingCategoryFilter.all),
+              ),
+              const SizedBox(width: 8),
+              _CategoryFilterChip(
+                label: 'Pre-bookings',
+                selected: _categoryFilter == _BookingCategoryFilter.preBookings,
+                color: AppColors.navy,
+                onTap: () => setState(() =>
+                    _categoryFilter = _BookingCategoryFilter.preBookings),
               ),
               const SizedBox(width: 8),
               _CategoryFilterChip(
@@ -423,12 +464,16 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
               ),
             ],
           ),
+          ),
         ),
         Expanded(
           child: TabBarView(
             controller: _tabController,
-            children: [
+            children: _categoryFilter == _BookingCategoryFilter.preBookings
+                ? [PreBookingsView(active: true, query: _query), PreBookingsView(active: false, query: _query)]
+                : [
               _BookingListView(
+                preBookings: preActiveList,
                 orders: activeOrders,
                 loading: ordersLoading,
                 bookings: upcoming,
@@ -439,6 +484,7 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
                 onRefresh: refresh,
               ),
               _BookingListView(
+                preBookings: preHistoryList,
                 orders: pastOrders,
                 loading: ordersLoading,
                 bookings: history,
@@ -500,6 +546,7 @@ class _CategoryFilterChip extends StatelessWidget {
 class _BookingListView extends StatelessWidget {
   const _BookingListView({
     this.orders = const [],
+    this.preBookings = const [],
     this.loading = false,
     required this.bookings,
     required this.emptyTitle,
@@ -508,6 +555,7 @@ class _BookingListView extends StatelessWidget {
   });
 
   final List<GroceryOrder> orders;
+  final List<PreBooking> preBookings;
   final bool loading;
   final List<Booking> bookings;
   final String emptyTitle;
@@ -516,7 +564,7 @@ class _BookingListView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (bookings.isEmpty && orders.isEmpty && loading) {
+    if (bookings.isEmpty && orders.isEmpty && preBookings.isEmpty && loading) {
       // Orders are still on their way: show placeholders, not "No bookings".
       return ListView.separated(
         physics: const NeverScrollableScrollPhysics(),
@@ -526,7 +574,7 @@ class _BookingListView extends StatelessWidget {
         itemBuilder: (context, index) => const _BookingCardSkeleton(),
       );
     }
-    if (bookings.isEmpty && orders.isEmpty) {
+    if (bookings.isEmpty && orders.isEmpty && preBookings.isEmpty) {
       // Scrollable, so the customer can pull down to refresh even when nothing is listed.
       return RefreshIndicator(
         onRefresh: onRefresh,
@@ -618,9 +666,13 @@ class _BookingListView extends StatelessWidget {
       onRefresh: onRefresh,
       child: ListView.separated(
         padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
-        itemCount: orders.length + bookings.length,
+        itemCount: preBookings.length + orders.length + bookings.length,
         separatorBuilder: (context, index) => const SizedBox(height: 14),
         itemBuilder: (context, index) {
+          if (index < preBookings.length) {
+            return FadeSlideIn(key: ValueKey('p-${preBookings[index].orderNumber}'), index: index, child: PreBookingCard(b: preBookings[index]));
+          }
+          index -= preBookings.length;
           if (index < orders.length) {
             return FadeSlideIn(key: ValueKey('o-${orders[index].orderNumber}'), index: index, child: OrderCard(order: orders[index]));
           }
