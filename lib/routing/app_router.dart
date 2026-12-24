@@ -69,6 +69,7 @@ import '../features/orders/presentation/order_returns.dart' show ReturnRequestSc
 import '../features/work_extension/presentation/screens/work_extension_screen.dart';
 import '../shared/widgets/app_shell.dart';
 import '../shared/widgets/motion.dart';
+import '../shared/widgets/page_motion.dart';
 import '../shared/widgets/status_page.dart';
 
 // ── Route path constants ────────────────────────────────────────────────────
@@ -179,6 +180,7 @@ final shellNavigatorKey = GlobalKey<NavigatorState>();
 
 // ── Router provider ─────────────────────────────────────────────────────────
 final appRouterProvider = Provider<GoRouter>((ref) {
+  CardOrigin.listen(); // so a page can grow out of whatever was tapped to open it
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     observers: [AnalyticsRouteObserver()],
@@ -234,19 +236,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.home,
             name: 'home',
-            builder: (context, state) => const HomeScreen(),
+            pageBuilder: (context, state) => tabRootPage(state: state, child: const HomeScreen()),
           ),
           GoRoute(
             path: AppRoutes.myBookings,
             name: 'my-bookings',
-            builder: (context, state) => const MyBookingsScreen(),
+            pageBuilder: (context, state) => tabRootPage(state: state, child: const MyBookingsScreen()),
           ),
           GoRoute(
             path: AppRoutes.cart,
             name: 'cart',
             // Grocery routes are wrapped in GroceryTheme (green), everything else
             // uses the app default (Services navy/blue) — colour code 2026-10-27.
-            builder: (context, state) => const GuardedGroceryTheme(child: CartHostScreen()),
+            pageBuilder: (context, state) => tabRootPage(state: state, child: const GuardedGroceryTheme(child: CartHostScreen())),
           ),
           GoRoute(
             path: AppRoutes.notifications,
@@ -271,7 +273,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.prebookingDetail,
             name: 'prebooking-detail',
-            builder: (context, state) => PreBookingDetailScreen(orderNumber: state.pathParameters['orderNumber'] ?? ''),
+            pageBuilder: (context, state) => cardOpenPage(state: state, child: PreBookingDetailScreen(orderNumber: state.pathParameters['orderNumber'] ?? '')),
           ),
           GoRoute(
             path: AppRoutes.prebooking,
@@ -293,7 +295,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.groceryOrderDetail,
             name: 'grocery-order-detail',
-            builder: (context, state) => GroceryOrderDetailScreen(orderNumber: state.pathParameters['orderNumber'] ?? ''),
+            pageBuilder: (context, state) => cardOpenPage(state: state, child: GroceryOrderDetailScreen(orderNumber: state.pathParameters['orderNumber'] ?? '')),
           ),
           GoRoute(
             path: AppRoutes.myPayments,
@@ -342,7 +344,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.profile,
             name: 'profile',
-            builder: (context, state) => const ProfileScreen(),
+            pageBuilder: (context, state) => tabRootPage(state: state, child: const ProfileScreen()),
           ),
 
           // ── Catalog routes ────────────────────────────────────────────────
@@ -395,8 +397,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) {
               final slug = state.pathParameters['slug'] ?? '';
               final extra = state.extra;
-              return softFadeSlidePage(
-                key: state.pageKey,
+              return cardOpenPage(
+                state: state,
                 child: CategoryDetailScreen(
                   categorySlug: slug,
                   initialCategory: extra is Category ? extra : null,
@@ -413,8 +415,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             // tiles, via _handleAdminLinkTap in home_screen.dart) can open
             // straight into the right department instead of always
             // defaulting to the first one.
-            pageBuilder: (context, state) => softScaleFadePage(
-              key: state.pageKey,
+            pageBuilder: (context, state) => cardOpenPage(
+              state: state,
               child: GuardedGroceryTheme(
                 child: SellerHubGroceriesScreen(
                   initialCategorySlug: state.uri.queryParameters['category'],
@@ -427,8 +429,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'seller-hub-vegetables',
             // Same `?category=<slug>` deep-link support as
             // seller-hub-groceries above.
-            pageBuilder: (context, state) => softScaleFadePage(
-              key: state.pageKey,
+            pageBuilder: (context, state) => cardOpenPage(
+              state: state,
               child: GuardedGroceryTheme(
                 child: SellerHubVegetablesScreen(
                   initialCategorySlug: state.uri.queryParameters['category'],
@@ -448,8 +450,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               final extra = state.extra;
               debugPrint(
                   '[AppRouter] Navigating to serviceDetail with slug: "$slug", extra: ${extra.runtimeType}');
-              return softFadeSlidePage(
-                key: state.pageKey,
+              return cardOpenPage(
+                state: state,
                 child: ServiceDetailScreen(
                   serviceSlug: slug,
                   initialService: extra is ServiceItem ? extra : null,
@@ -463,8 +465,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) {
               final slug = state.pathParameters['slug'] ?? '';
               final extra = state.extra;
-              return softFadeSlidePage(
-                key: state.pageKey,
+              return cardOpenPage(
+                state: state,
                 child: GuardedGroceryTheme(
                   child: GroceryProductDetailScreen(
                     productSlug: slug,
@@ -486,15 +488,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.brand,
             name: 'brand-products',
-            builder: (context, state) => GuardedGroceryTheme(
-              child: BrandProductsScreen(brand: state.pathParameters['name'] ?? ''),
+            pageBuilder: (context, state) => cardOpenPage(
+              state: state,
+              child: GuardedGroceryTheme(child: BrandProductsScreen(brand: state.pathParameters['name'] ?? '')),
             ),
           ),
           GoRoute(
             path: AppRoutes.store,
             name: 'store',
-            pageBuilder: (context, state) => softScaleFadePage(
-              key: state.pageKey,
+            pageBuilder: (context, state) => cardOpenPage(
+              state: state,
               child: GuardedGroceryTheme(child: StoreScreen(slug: state.pathParameters['slug'] ?? '')),
             ),
           ),
@@ -506,13 +509,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.basketDetail,
             name: 'basket-detail',
-            builder: (context, state) {
+            pageBuilder: (context, state) {
               final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
               final extra = state.extra;
-              return GuardedGroceryTheme(
-                child: BasketDetailScreen(
-                  basketId: id,
-                  initialBasket: extra is MarketplaceBasket ? extra : null,
+              return cardOpenPage(
+                state: state,
+                child: GuardedGroceryTheme(
+                  child: BasketDetailScreen(
+                    basketId: id,
+                    initialBasket: extra is MarketplaceBasket ? extra : null,
+                  ),
                 ),
               );
             },
@@ -541,8 +547,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               final idString = state.pathParameters['id'] ?? '0';
               final id = int.tryParse(idString) ?? 0;
               final extra = state.extra;
-              return softFadeSlidePage(
-                key: state.pageKey,
+              return cardOpenPage(
+                state: state,
                 child: BookingDetailScreen(
                   bookingId: id,
                   initialBooking: extra is Booking ? extra : null,

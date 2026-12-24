@@ -20,6 +20,15 @@ extension SafeBack on BuildContext {
 /// The four bottom-bar destinations (see `AppShell`). Kept here, not in the shell, so any screen can use [openTab].
 const Set<String> kTabRoots = {'/', '/bookings', '/cart', '/profile'};
 
+DateTime? _tabSwitchAt;
+
+/// True once, for the page opened by a hop from one bottom-bar tab to another (it cross-fades instead of sliding).
+bool takeTabSwitch() {
+  final at = _tabSwitchAt;
+  _tabSwitchAt = null;
+  return at != null && DateTime.now().difference(at) < const Duration(seconds: 1);
+}
+
 /// Moving between the bottom-bar tabs and "view cart" style shortcuts, without losing where the customer has been.
 ///
 /// `context.go(tab)` REPLACES the whole stack, so after Home > Category > Service > Cart the back button could
@@ -40,6 +49,7 @@ extension TabNavigation on BuildContext {
     if (here == route) return;
     try {
       if (replace || kTabRoots.contains(here)) {
+        _tabSwitchAt = DateTime.now();
         router.pushReplacement(route);
       } else {
         router.push(route);

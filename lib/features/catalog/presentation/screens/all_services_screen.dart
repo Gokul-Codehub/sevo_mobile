@@ -258,7 +258,7 @@ class _ServiceCategoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = _styleFor(category.slug, category.name);
 
-    return GestureDetector(
+    return PressScale(child: GestureDetector(
       onTap: () => context.push('/categories/${category.slug}', extra: category),
       child: Container(
         decoration: BoxDecoration(
@@ -398,7 +398,7 @@ class _ServiceCategoryTile extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 

@@ -139,7 +139,7 @@ class _ComboOfferCardState extends ConsumerState<ComboOfferCard> {
             ? 'Customizable combo — pick your favourites'
             : 'Fixed combo — everything you need in one pack');
 
-    return GestureDetector(
+    return PressScale(child: GestureDetector(
       onTap: () => context.push('/baskets/${basket.id}', extra: basket),
       child: Container(
         decoration: BoxDecoration(
@@ -388,7 +388,7 @@ class _ComboOfferCardState extends ConsumerState<ComboOfferCard> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _photo(String url, MarketplaceBasket basket) => Padding(

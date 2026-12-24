@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import 'page_motion.dart' show CardOrigin;
+
 /// Shared motion helpers so the whole app moves the same way: soft entrances,
 /// a gentle press response and a bounce when a number changes.
 
@@ -87,7 +89,11 @@ class _FadeSlideInState extends State<FadeSlideIn> with SingleTickerProviderStat
         _c.value = 1;
         return;
       }
-      final delay = Duration(milliseconds: 45 * math.min(widget.index, 8));
+      // One after another only while the page is opening. Once the customer is scrolling, a new row must be there at once
+      // instead of waiting its turn.
+      final position = Scrollable.maybeOf(context)?.position;
+      final scrolling = position != null && position.hasPixels && position.pixels > 40;
+      final delay = Duration(milliseconds: scrolling ? 0 : 45 * math.min(widget.index, 8));
       if (delay == Duration.zero) {
         _c.forward();
       } else {
@@ -141,7 +147,10 @@ class _PressScaleState extends State<PressScale> {
   Widget build(BuildContext context) {
     if (prefersReducedMotion(context)) return widget.child;
     return Listener(
-      onPointerDown: (_) => _set(true),
+      onPointerDown: (e) {
+        CardOrigin.press(context, e.pointer); // a page opened by this tap grows out of this card
+        _set(true);
+      },
       onPointerUp: (_) => _set(false),
       onPointerCancel: (_) => _set(false),
       child: AnimatedScale(
@@ -682,30 +691,6 @@ CustomTransitionPage<T> softFadeSlidePage<T>({
           ).animate(curved),
           child: child,
         ),
-      );
-    },
-  );
-}
-
-/// Category pages: the page grows up from slightly smaller while it fades in (and shrinks back on the way out), so it
-/// feels opened out of the tile that was tapped.
-CustomTransitionPage<T> softScaleFadePage<T>({
-  required LocalKey key,
-  required Widget child,
-  Duration duration = const Duration(milliseconds: 380),
-  Duration reverseDuration = const Duration(milliseconds: 320),
-}) {
-  return CustomTransitionPage<T>(
-    key: key,
-    child: child,
-    transitionDuration: duration,
-    reverseTransitionDuration: reverseDuration,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      if (prefersReducedMotion(context)) return child;
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(scale: Tween<double>(begin: 0.93, end: 1).animate(curved), child: child),
       );
     },
   );
