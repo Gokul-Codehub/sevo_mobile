@@ -835,17 +835,17 @@ class _UnifiedActiveModeBody extends StatelessWidget {
         .map((w) => w.trim())
         .where((w) => w.isNotEmpty)
         .toList();
-    final greetingWidget = _RotatingHeroGreeting(
-      key: ValueKey(flowMode),
-      words: adminWords.isNotEmpty
-          ? adminWords
-          : (isGroceries
-              ? const ['Shop', 'Cook', 'Eat Fresh', 'Save']
-              : const ['Book', 'Fix', 'Clean', 'Relax']),
-      // Large headline text — 3:1 is the readability minimum for it.
-      accentColor: ColorContrast.readable(flowTheme.accent, panelMiddle, minRatio: 3.0),
-      textColor: textOnContainer,
-    );
+    // No built-in words any more: the headline appears only once the admin has entered some for this page
+    // (Quick Access Cards -> Greeting Headline), and a page with none shows no headline at all.
+    final Widget greetingWidget = adminWords.isEmpty
+        ? const SizedBox.shrink()
+        : _RotatingHeroGreeting(
+            key: ValueKey(flowMode),
+            words: adminWords,
+            // Large headline text — 3:1 is the readability minimum for it.
+            accentColor: ColorContrast.readable(flowTheme.accent, panelMiddle, minRatio: 3.0),
+            textColor: textOnContainer,
+          );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -927,12 +927,24 @@ class _UnifiedActiveModeBody extends StatelessWidget {
                     // ── Search Bar ──
                     _buildSearchBar(context),
 
-                    // Groceries: greeting sits right under the search bar.
-                    if (isGroceries) greetingWidget,
+                    // ── Store tabs: "All | Store 1 | ..." (nothing until a store is live) ──
+                    if (isGroceries) StoreTabBar(ink: textOnContainer),
+
+                    // Groceries: greeting sits under the search bar / store tabs. A Store tab shows that Store's own words.
+                    if (isGroceries)
+                      _StoreAwareGreeting(
+                        all: greetingWidget,
+                        accentColor: ColorContrast.readable(flowTheme.accent, panelMiddle, minRatio: 3.0),
+                        textColor: textOnContainer,
+                      ),
+                    // A Store's own quick-access cards (nothing on "All").
+                    if (isGroceries) _StoreQuickCards(liveCategories: liveCategories),
 
                     // ── Category Tiles Strip (in Services mode) ──
                     if (topCategoryTiles.isNotEmpty)
-                      SizedBox(
+                      HideWhenStoreActive(
+                        active: isGroceries,
+                        child: SizedBox(
                         height: AppResponsive.scaledHeight(context, 108),
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
@@ -978,15 +990,19 @@ class _UnifiedActiveModeBody extends StatelessWidget {
                           },
                         ),
                       ),
+                      ),
 
                     // ── Quick-Access Pills (any extra non-Groceries/Services cards) ──
                     if (extraQuickAccessCards.isNotEmpty)
-                      Padding(
+                      HideWhenStoreActive(
+                        active: isGroceries,
+                        child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                         child: _HomeScreenState._buildQuickAccessPillRow(
                           cards: extraQuickAccessCards,
                           onTap: (card) => _handleQuickAccessTap(context, card, liveCategories),
                         ),
+                      ),
                       ),
 
                     // Services: greeting sits below the category tiles / quick
@@ -994,9 +1010,11 @@ class _UnifiedActiveModeBody extends StatelessWidget {
                     if (!isGroceries) greetingWidget,
 
                     // ── Admin hero video (per mode, Mobile App ▸ Home Banners) ──
+                    // (On a Store's tab this shows that Store's own video; see _HomeHeroVideo.)
                     _HomeHeroVideo(mode: flowMode, aspectRatio: activeTheme.videoAspectRatio ?? flowTheme.bannerAspectRatio),
 
                     // ── Promo Banner Carousel ──
+                    // (On a Store's tab this shows that Store's own banners; see _PromoBannerCarousel.)
                     _PromoBannerCarousel(
                       mode: flowMode,
                       aspectRatio: flowTheme.bannerAspectRatio,
@@ -1011,6 +1029,54 @@ class _UnifiedActiveModeBody extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+
+/// Greeting headline: the normal one on "All", or the open Store's own words (Quick Access Cards -> Show for: Store).
+/// A Store with no words of its own shows no headline.
+class _StoreAwareGreeting extends ConsumerWidget {
+  const _StoreAwareGreeting({required this.all, required this.accentColor, required this.textColor});
+
+  final Widget all;
+  final Color accentColor;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final store = ref.watch(activeStoreProvider);
+    if (store == null) return all;
+    final text = ref.watch(homepageConfigProvider).valueOrNull?.storeGreeting[store.slug] ?? '';
+    final words = text.split(',').map((w) => w.trim()).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return const SizedBox.shrink();
+    return _RotatingHeroGreeting(
+      key: ValueKey('store-greeting-${store.slug}'),
+      words: words,
+      accentColor: accentColor,
+      textColor: textColor,
+    );
+  }
+}
+
+/// The open Store's own quick-access cards, as the same pill row the extra cards use on "All".
+class _StoreQuickCards extends ConsumerWidget {
+  const _StoreQuickCards({required this.liveCategories});
+
+  final List<Category> liveCategories;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final store = ref.watch(activeStoreProvider);
+    if (store == null) return const SizedBox.shrink();
+    final cards = ref.watch(homepageConfigProvider).valueOrNull?.storeCards[store.slug] ?? const <MobileTopCardItem>[];
+    if (cards.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: _HomeScreenState._buildQuickAccessPillRow(
+        cards: cards,
+        onTap: (card) => _handleQuickAccessTap(context, card, liveCategories),
+      ),
     );
   }
 }

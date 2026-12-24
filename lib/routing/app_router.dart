@@ -29,6 +29,7 @@ import '../features/catalog/domain/catalog_models.dart';
 import '../features/catalog/presentation/screens/all_services_screen.dart';
 import '../features/catalog/presentation/screens/basket_detail_screen.dart';
 import '../features/catalog/presentation/screens/brand_products_screen.dart';
+import '../features/stores/presentation/store_screen.dart';
 import '../core/navigation/web_link_mapper.dart';
 import '../core/push/launch_gate.dart';
 import '../features/catalog/presentation/screens/combo_offers_screen.dart';
@@ -110,6 +111,8 @@ abstract final class AppRoutes {
   static const String baskets = '/baskets';
   // Every product of one brand: /brand/<brand name> (the name is URL-encoded).
   static const String brand = '/brand/:name';
+  // A Store (Pooja Store, Gift Store ...): its Home Studio page, or a default page built from its categories.
+  static const String store = '/stores/:slug';
   static const String basketDetail = '/baskets/:id';
   static const String cart = '/cart';
   static const String addresses = '/addresses';
@@ -485,6 +488,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'brand-products',
             builder: (context, state) => GuardedGroceryTheme(
               child: BrandProductsScreen(brand: state.pathParameters['name'] ?? ''),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.store,
+            name: 'store',
+            pageBuilder: (context, state) => softScaleFadePage(
+              key: state.pageKey,
+              child: GuardedGroceryTheme(child: StoreScreen(slug: state.pathParameters['slug'] ?? '')),
             ),
           ),
           GoRoute(

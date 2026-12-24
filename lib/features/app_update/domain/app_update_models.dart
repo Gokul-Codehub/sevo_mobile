@@ -23,6 +23,7 @@ class VersionPolicy extends Equatable {
     required this.status,
     required this.mandatory,
     required this.updateMode,
+    this.autoDownload = false,
     this.latestVersionName = '',
     this.latestBuild = 0,
     this.minimumVersionName = '',
@@ -37,6 +38,10 @@ class VersionPolicy extends Equatable {
 
   /// 'none' | 'flexible' | 'immediate'
   final String updateMode;
+
+  /// Set by the admin (optional, flexible, Android only): skip our own dialog and go straight to Google Play's
+  /// update prompt. False from any server that does not send it (old backends), so nothing changes there.
+  final bool autoDownload;
   final String latestVersionName;
   final int latestBuild;
   final String minimumVersionName;
@@ -66,6 +71,7 @@ class VersionPolicy extends Equatable {
       status: status,
       mandatory: mandatory,
       updateMode: (map['update_mode'] ?? 'none').toString(),
+      autoDownload: map['auto_download'] == true,
       latestVersionName: (latest['version_name'] ?? '').toString(),
       latestBuild: _int(latest['build']),
       minimumVersionName: (minimum['version_name'] ?? '').toString(),
@@ -97,7 +103,7 @@ class VersionPolicy extends Equatable {
 
   @override
   List<Object?> get props =>
-      [status, mandatory, updateMode, latestVersionName, latestBuild, minimumVersionName, minimumBuild, releaseTitle, releaseNotes, storeUrl];
+      [status, mandatory, updateMode, autoDownload, latestVersionName, latestBuild, minimumVersionName, minimumBuild, releaseTitle, releaseNotes, storeUrl];
 }
 
 /// What the Google Play Core in-app update API says about this install.

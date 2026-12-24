@@ -4,6 +4,10 @@ import '../../../../core/refresh/refresh_runner.dart';
 import '../../data/home_studio_repository.dart';
 import '../../../../shared/utils/app_toast.dart';
 import '../widgets/home_load_gate.dart';
+import '../../../stores/data/stores_repository.dart'
+    show StoreInfo, activeStoreProvider, selectedStoreSlugProvider, storeDetailProvider, storesProvider;
+import '../../../stores/presentation/store_screen.dart' show storeTabSlivers;
+import '../../../stores/presentation/store_tab_bar.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -306,6 +310,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.invalidate(popularServicesProvider);
     ref.invalidate(myBookingsProvider(null));
     ref.invalidate(availableCouponsProvider);
+    // The store tabs, and the open store's page, reload with the rest of Home.
+    ref.invalidate(storesProvider);
+    final openStore = ref.read(selectedStoreSlugProvider);
+    if (openStore != null) {
+      ref.invalidate(storeDetailProvider(openStore));
+      ref.invalidate(homeStudioPageProvider('store_$openStore'));
+    }
     await RefreshRunner.run(
       context,
       [
@@ -377,6 +388,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildHome(BuildContext context) {
     ref.listen<int>(homeTabTapProvider, (_, __) => _onHomeTabTap());
+    // Warm up the first stores (their details and designed page) as soon as the tab list is known, so opening a tab
+    // shows its page at once instead of after two round trips. Capped: stores are not limited, requests should be.
+    void warmStores(List<StoreInfo>? stores) {
+      for (final st in (stores ?? const <StoreInfo>[]).take(2)) {
+        ref.read(storeDetailProvider(st.slug));
+        if (st.hasPage) ref.read(homeStudioPageProvider(st.pageKey));
+      }
+    }
+
+    ref.listen<AsyncValue<List<StoreInfo>>>(storesProvider, (_, next) => warmStores(next.valueOrNull));
+    warmStores(ref.read(storesProvider).valueOrNull);
+    // A store tab was picked (possibly from the pinned header, far down the page): start at the top of the new page.
+    ref.listen<String?>(selectedStoreSlugProvider, (prev, next) {
+      if (prev == next) return;
+      if (_scroll.hasClients && _scroll.offset > 0) {
+        _scroll.animateTo(0, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+      }
+    });
     final groceryHubCategories = ref.watch(groceryHubCategoriesProvider);
     final popularServicesAsync = ref.watch(popularServicesProvider);
     final myBookingsAsync = ref.watch(myBookingsProvider(null));
@@ -439,7 +468,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // quick-access onTap below.
     final flowMode = ref.watch(homeFlowModeProvider);
     _modeOnScreen = flowMode;
-    final themeGroceries = homepageConfigForTopCards?.themeGroceries ?? MobileHomeTheme.empty;
+    // The open store tab (Groceries only). null = the "All" tab, i.e. Home exactly as before.
+    final activeStore = flowMode == HomeFlowMode.groceries ? ref.watch(activeStoreProvider) : null;
+    // On a Store's tab the Groceries colours are laid over by the Store's own (Mobile App Theme -> Show for: Store),
+    // starting from its tint colour. "All" and Services keep exactly the admin's Groceries / Services theme.
+    final themeGroceries = activeStore != null
+        ? storeEffectiveTheme(
+            homepageConfigForTopCards?.themeGroceries ?? MobileHomeTheme.empty,
+            homepageConfigForTopCards?.storeTheme[activeStore.slug],
+            activeStore.tint,
+          )
+        : (homepageConfigForTopCards?.themeGroceries ?? MobileHomeTheme.empty);
     final themeServices = homepageConfigForTopCards?.themeServices ?? MobileHomeTheme.empty;
     final adminTheme = flowMode == HomeFlowMode.groceries ? themeGroceries : themeServices;
     final flowTheme = HomeFlowTheme.withAdmin(flowMode, adminTheme);
@@ -828,7 +867,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               // right after the wave banner, in place of the legacy rows.
               // Otherwise (off / unpublished / offline without cache) the
               // legacy sections below render exactly as before.
-              slivers: homeStudioContentSlivers(
+              slivers: (activeStore != null
+                      ? storeTabSlivers(ref, activeStore, footer: _HomeFooter(mode: flowMode, theme: flowTheme))
+                      : null) ??
+                  homeStudioContentSlivers(
                     ref,
                     flowMode == HomeFlowMode.groceries ? 'grocery_home' : 'services_home',
                     footer: _HomeFooter(mode: flowMode, theme: flowTheme),

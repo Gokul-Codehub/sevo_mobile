@@ -776,7 +776,24 @@ class _PromoBannerCarouselState extends ConsumerState<_PromoBannerCarousel> {
     // of the earlier keyword-guess-from-the-link workaround. `title` still
     // carries the link too, purely so the keyword-guess fallback below
     // still works for any banner saved before this field existed.
-    final liveOffers = (homepageConfig?.mobileBanners.isNotEmpty ?? false)
+    // A Store's tab shows that Store's own banners (and nothing else): Mobile App Banners -> Show for: Store.
+    final storeSlug = widget.mode == HomeFlowMode.groceries ? ref.watch(activeStoreProvider)?.slug : null;
+    final storeItems = storeSlug == null ? const <MobileMediaItem>[] : (homepageConfig?.storeBanners[storeSlug] ?? const <MobileMediaItem>[]);
+    final liveOffers = storeSlug != null
+        ? storeItems
+            .map((m) => HomeOffer(
+                  id: m.id,
+                  tag: '',
+                  discount: '',
+                  title: m.link ?? '',
+                  cta: '',
+                  imageUrl: m.imageUrl,
+                  link: m.link,
+                  flow: 'groceries',
+                  mediaType: m.mediaType,
+                ))
+            .toList()
+        : (homepageConfig?.mobileBanners.isNotEmpty ?? false)
         ? homepageConfig!.mobileBanners
               .map((m) => HomeOffer(
                     id: m.id,
@@ -806,7 +823,7 @@ class _PromoBannerCarouselState extends ConsumerState<_PromoBannerCarousel> {
         .where((t) => _looksGroceryKeywords(t.routeKeywords) ==
             (widget.mode == HomeFlowMode.groceries))
         .toList();
-    final modeOffers = liveOffers.where((o) {
+    final modeOffers = storeSlug != null ? liveOffers : liveOffers.where((o) {
       // Groceries (2026-10-09, "i removed all the banners for groceries but
       // it shows the services banner inside it"): show ONLY banners whose
       // admin "Show On" is Groceries (or explicitly Both) — never banners

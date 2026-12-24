@@ -101,17 +101,18 @@ class FakePlay implements PlayUpdateClient {
 VersionPolicy upToDatePolicy() => const VersionPolicy(
     status: VersionStatus.upToDate, mandatory: false, updateMode: 'none', latestVersionName: '1.0.9', latestBuild: 10, minimumVersionName: '1.0.0', minimumBuild: 5);
 
-VersionPolicy optionalPolicy({int latest = 20, String mode = 'flexible'}) => VersionPolicy(
+VersionPolicy optionalPolicy({int latest = 20, String mode = 'flexible', bool auto = false, String? storeUrl}) => VersionPolicy(
     status: VersionStatus.updateAvailable,
     mandatory: false,
     updateMode: mode,
+    autoDownload: auto,
     latestVersionName: '1.2.0',
     latestBuild: latest,
     minimumVersionName: '1.0.0',
     minimumBuild: 5,
     releaseTitle: 'Faster bookings',
     releaseNotes: const ['Faster checkout', 'Bug fixes'],
-    storeUrl: 'https://play.google.com/store/apps/details?id=com.caldim.sevo_customer');
+    storeUrl: storeUrl ?? 'https://play.google.com/store/apps/details?id=com.caldim.sevo_customer');
 
 VersionPolicy mandatoryPolicy({int minimum = 15}) => VersionPolicy(
     status: VersionStatus.updateRequired,

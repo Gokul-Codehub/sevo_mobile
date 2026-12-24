@@ -1,6 +1,7 @@
 import 'package:calservices_customer/core/errors/api_error.dart';
 import 'package:calservices_customer/features/app_update/domain/app_update_controller.dart';
 import 'package:calservices_customer/features/app_update/domain/app_update_models.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
@@ -13,6 +14,8 @@ void main() {
   late DateTime now;
   late List<Uri> opened;
   bool openResult = true;
+  late List<String> lookedUp;
+  Uri? iosLookupResult;
 
   AppUpdateController build() => AppUpdateController(
         repository: repo,
@@ -24,6 +27,10 @@ void main() {
           opened.add(uri);
           return openResult;
         },
+        lookupIosStore: (bundleId) async {
+          lookedUp.add(bundleId);
+          return iosLookupResult;
+        },
       );
 
   setUp(() {
@@ -33,6 +40,8 @@ void main() {
     store = FakeStore();
     now = DateTime(2026, 11, 1, 9);
     opened = [];
+    lookedUp = [];
+    iosLookupResult = null;
     openResult = true;
   });
 
@@ -395,6 +404,108 @@ void main() {
       await c.check(CheckReason.startup);
       expect(await c.openStore(), isFalse);
       expect(c.state.message, contains('Play Store'));
+    });
+  });
+
+  group('go straight to Google Play (admin option)', () {
+    Future<AppUpdateController> autoController() async {
+      repo.handler = (_) => Success(optionalPolicy(auto: true));
+      final c = build();
+      await c.check(CheckReason.startup);
+      await Future<void>.delayed(Duration.zero); // the Play request runs right after the check
+      return c;
+    }
+
+    test('skips our dialog and starts the Play flexible flow by itself', () async {
+      final c = await autoController();
+      expect(c.state.optionalPromptPending, isFalse);
+      expect(play.flexibleCalls, 1);
+    });
+
+    test('the Play prompt is not repeated for the same build in one run', () async {
+      final c = await autoController();
+      now = now.add(const Duration(hours: 1));
+      await c.check(CheckReason.resume);
+      await Future<void>.delayed(Duration.zero);
+      expect(play.flexibleCalls, 1);
+    });
+
+    test('the customer says no to Google\'s prompt: not asked again for 24 hours', () async {
+      play.flexibleOutcome = PlayUpdateOutcome.userDenied;
+      await autoController();
+      expect(store.snoozedBuild, 20);
+      expect(store.snoozedUntil, now.add(const Duration(hours: 24)));
+    });
+
+    test('Play cannot be used on this phone: falls back to our own dialog', () async {
+      play.throwUnavailable = true;
+      final c = await autoController();
+      expect(c.state.optionalPromptPending, isTrue);
+      expect(play.flexibleCalls, 0);
+    });
+
+    test('Play does not have the new build for this phone yet: nothing is shown, nothing is started', () async {
+      play.info = const PlayUpdateInfo(available: false);
+      final c = await autoController();
+      expect(c.state.optionalPromptPending, isFalse);
+      expect(play.flexibleCalls, 0);
+    });
+
+    test('without the option, the app still shows its own dialog first', () async {
+      repo.handler = (_) => Success(optionalPolicy());
+      final c = build();
+      await c.check(CheckReason.startup);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.state.optionalPromptPending, isTrue);
+      expect(play.flexibleCalls, 0);
+    });
+
+    test('the server flag is read, and defaults to off', () {
+      final on = VersionPolicy.tryParse({'status': 'UPDATE_AVAILABLE', 'mandatory': false, 'update_mode': 'flexible', 'auto_download': true});
+      final off = VersionPolicy.tryParse({'status': 'UPDATE_AVAILABLE', 'mandatory': false, 'update_mode': 'flexible'});
+      expect((on!.autoDownload, off!.autoDownload), (true, false));
+    });
+  });
+
+  group('iPhone', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('never uses the Google Play shortcut, even if the server sends it', () async {
+      repo.handler = (_) => Success(optionalPolicy(auto: true, storeUrl: 'https://apps.apple.com/in/app/sevoniq/id1'));
+      final c = build();
+      await c.check(CheckReason.startup);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.state.optionalPromptPending, isTrue);
+      expect(play.flexibleCalls, 0);
+    });
+
+    test('opens the App Store link the admin configured', () async {
+      repo.handler = (_) => Success(optionalPolicy(storeUrl: 'https://apps.apple.com/in/app/sevoniq/id1'));
+      final c = build();
+      await c.check(CheckReason.startup);
+      expect(await c.openStore(), isTrue);
+      expect(opened.single.toString(), 'https://apps.apple.com/in/app/sevoniq/id1');
+      expect(lookedUp, isEmpty);
+    });
+
+    test('no link configured: finds the App Store page from the bundle id', () async {
+      iosLookupResult = Uri.parse('https://apps.apple.com/in/app/sevoniq/id99');
+      repo.handler = (_) => Success(optionalPolicy(storeUrl: ''));
+      final c = build();
+      await c.check(CheckReason.startup);
+      expect(await c.openStore(), isTrue);
+      expect(lookedUp, ['com.caldim.sevo_customer']);
+      expect(opened.single.toString(), 'https://apps.apple.com/in/app/sevoniq/id99');
+    });
+
+    test('no link and no lookup result: says so instead of opening a wrong page', () async {
+      repo.handler = (_) => Success(optionalPolicy(storeUrl: ''));
+      final c = build();
+      await c.check(CheckReason.startup);
+      expect(await c.openStore(), isFalse);
+      expect(opened, isEmpty);
+      expect(c.state.message, contains('store link'));
     });
   });
 }

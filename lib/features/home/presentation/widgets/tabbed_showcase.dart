@@ -65,7 +65,7 @@ class _TabbedShowcaseState extends ConsumerState<TabbedShowcase> {
     final subtitle = (st['subtitle'] ?? '').toString().trim();
     final seeAllLabel = (st['see_all_label'] ?? '').toString().trim().isEmpty ? 'See All' : st['see_all_label'].toString().trim();
     final showSeeAll = section.flag('see_all', fallback: true);
-    final isServices = widget.pageKey != 'grocery_home';
+    final isServices = !isGroceryPageKey(widget.pageKey);
     final limit = section.intSetting('items_per_tab', 8).clamp(1, 20).toInt();
 
     StudioDestination seeAllDest() {

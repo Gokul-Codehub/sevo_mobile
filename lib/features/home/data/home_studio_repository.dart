@@ -11,6 +11,10 @@ import '../../../core/network/api_client.dart';
 import '../../addresses/domain/address_notifier.dart' show selectedAddressProvider;
 import '../../../core/utils/app_logger.dart';
 
+/// True for the grocery side of the app: Groceries Home and every Store page (`store_<slug>`), which live inside it.
+/// Anything else (Services Home) resolves categories, services and links against the services catalog.
+bool isGroceryPageKey(String pageKey) => pageKey == 'grocery_home' || pageKey.startsWith('store_');
+
 /// Where a Home Studio banner / link goes when tapped.
 class StudioDestination {
   const StudioDestination({this.type = 'none', this.value = '', this.slug = ''});
@@ -282,6 +286,8 @@ class HomeStudioRepository {
     for (final section in page.sections) {
       final urls = <String>[
         if (section.titleImage.isNotEmpty) section.titleImage,
+        for (final k in const ['background_image', 'decoration_image', 'footer_image'])
+          if ((section.settings[k] ?? '').toString().isNotEmpty) section.settings[k].toString(),
         for (final slide in section.slides) slide.imageUrl,
       ];
       for (final url in urls) {

@@ -521,7 +521,7 @@ class StudioBookAgain extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(isUserAuthenticatedProvider)) return const SizedBox.shrink();
-    final grocery = pageKey == 'grocery_home';
+    final grocery = isGroceryPageKey(pageKey);
     final bookings = ref.watch(myBookingsProvider(null)).valueOrNull ?? const <Booking>[];
     final items = recentBookAgainItems(
       bookings,
@@ -636,7 +636,7 @@ class StudioRecentlyViewed extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final grocery = pageKey == 'grocery_home';
+    final grocery = isGroceryPageKey(pageKey);
     final viewed = ref.watch(recentlyViewedProvider);
     final items = [
       for (final s in viewed)

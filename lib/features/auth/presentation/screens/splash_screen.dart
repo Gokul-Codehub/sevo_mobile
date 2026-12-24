@@ -17,6 +17,7 @@ import '../../../coverage/domain/location_settle.dart';
 import '../../../coverage/presentation/app_access_gate.dart' show launchDeviceLocationReadyProvider;
 import '../../../home/data/home_studio_repository.dart';
 import '../../../home/data/homepage_repository.dart';
+import '../../../stores/data/stores_repository.dart' show storesProvider;
 import '../widgets/sevoniq_splash.dart';
 import '../../../../core/utils/app_logger.dart';
 
@@ -67,6 +68,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     // Saved addresses and the Pre Booking list only read storage / the network, so start them with the first frame.
     ref.read(addressListProvider);
     ref.read(preBookProductsProvider);
+    // The Store tabs under Home's search bar: start loading them now (saved copy first, then the network) instead of
+    // when Home opens, so the bar is already there on Home's first frame.
+    ref.read(storesProvider);
     await Future<void>.delayed(const Duration(milliseconds: 150));
     if (!mounted) return;
     // Reloads Home's settings / categories when the background refresh finds newer data than the saved copy.
@@ -96,6 +100,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       ]).timeout(_dataWait);
     } catch (e) {
       AppLogger.d('[SWALLOWED]', 'splash_screen:83 $e'); // best-effort; logged in debug builds only
+    }
+    // The Store tabs normally come from the saved copy in a few ms; give them a short bounded wait so they are drawn
+    // together with Home, and never hold the customer here if the very first load is slow.
+    try {
+      await ref.read(storesProvider.future).timeout(const Duration(milliseconds: 500));
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'splash_screen:stores $e'); // best-effort; logged in debug builds only
     }
     // ... and for the delivery location, bounded so a slow GPS cannot keep the customer here.
     try {

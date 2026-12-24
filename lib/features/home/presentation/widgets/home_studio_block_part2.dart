@@ -255,7 +255,7 @@ class _BestsellerTileCard extends ConsumerWidget {
   void _open(BuildContext context) {
     final dest = StudioDestination.fromJson(tile['destination']);
     if (dest.type != 'none' && dest.type.isNotEmpty) {
-      final link = _destinationLink(dest, grocery: pageKey == _kGroceryPage);
+      final link = _destinationLink(dest, grocery: isGroceryPageKey(pageKey));
       if (link.isNotEmpty) {
         handleAdminLinkTap(context, link, fallbackPath: '/');
         return;

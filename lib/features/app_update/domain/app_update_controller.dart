@@ -1,6 +1,8 @@
 import 'store_info.dart';
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -14,6 +16,26 @@ final installedAppReaderProvider = Provider<InstalledAppReader>((ref) => const P
 final playUpdateClientProvider = Provider<PlayUpdateClient>((ref) => const InAppUpdatePlayClient());
 final appUpdateStoreProvider = Provider<AppUpdateStore>((ref) => AppUpdateStore());
 final updateClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// iPhone only: when the admin left the App Store link empty, asks Apple (iTunes lookup) for this app's page by its
+/// bundle id. Only an https apple.com link is accepted. Null on any failure, so the caller falls back to its message.
+Future<Uri?> lookupAppStoreUrl(String bundleId) async {
+  try {
+    final res = await Dio().get<dynamic>(
+      'https://itunes.apple.com/lookup',
+      queryParameters: {'bundleId': bundleId, 'country': 'in'},
+      options: Options(sendTimeout: const Duration(seconds: 5), receiveTimeout: const Duration(seconds: 5)),
+    );
+    final body = res.data is String ? jsonDecode(res.data as String) : res.data;
+    final results = body is Map ? body['results'] : null;
+    final url = (results is List && results.isNotEmpty && results.first is Map) ? (results.first as Map)['trackViewUrl'] : null;
+    final uri = Uri.tryParse((url ?? '').toString());
+    if (uri != null && uri.scheme == 'https' && uri.host.endsWith('apple.com')) return uri;
+  } catch (e) {
+    AppLogger.d('[UPDATE]', 'App Store lookup failed: $e');
+  }
+  return null;
+}
 
 /// Opens the store listing. Returns false when it could not be opened.
 final storeLauncherProvider = Provider<Future<bool> Function(Uri)>(
@@ -38,12 +60,14 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
     required AppUpdateStore store,
     required DateTime Function() clock,
     required Future<bool> Function(Uri) openUrl,
+    Future<Uri?> Function(String bundleId)? lookupIosStore,
   })  : _repo = repository,
         _play = play,
         _reader = installedReader,
         _store = store,
         _clock = clock,
         _openUrl = openUrl,
+        _lookupIosStore = lookupIosStore ?? lookupAppStoreUrl,
         super(const AppUpdateState()) {
     _installSub = _play.installStatus.listen(_onInstallStatus, onError: (_) {});
   }
@@ -54,10 +78,14 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
   final AppUpdateStore _store;
   final DateTime Function() _clock;
   final Future<bool> Function(Uri) _openUrl;
+  final Future<Uri?> Function(String bundleId) _lookupIosStore;
 
   StreamSubscription<PlayInstallStatus>? _installSub;
   bool _checking = false;
   DateTime? _lastAttempt;
+
+  /// The build whose Google Play prompt was already started in this run (the prompt is never repeated in one run).
+  int? _autoStartedBuild;
 
   /// How often resume / login may hit the backend (startup and manual always may).
   static const Duration resumeThrottle = Duration(minutes: 15);
@@ -142,14 +170,17 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
     await _store.clearRequired();
     if (policy.isOptionalUpdate) {
       final snoozed = await _store.isSnoozed(policy.latestBuild, now);
+      // Admin chose "go straight to Google Play's prompt" (Android): our own dialog is skipped; the Play flow starts below.
+      final direct = policy.autoDownload && !StoreInfo.isIos && !snoozed;
       state = state.copyWith(
         phase: UpdatePhase.optionalAvailable,
         policy: policy,
         lastSuccessfulCheck: now,
         playUnavailable: false,
         clearMessage: true,
-        optionalPromptPending: !snoozed,
+        optionalPromptPending: !snoozed && !direct,
       );
+      if (direct) unawaited(_startDirect(policy, now));
       return;
     }
     state = state.copyWith(
@@ -163,6 +194,27 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
   }
 
   // ── Optional update ───────────────────────────────────────────────────────
+  /// Optional update with "go straight to Google Play": asks Play for the update (one tap on Google's own prompt; the
+  /// download then runs in the background and the usual "Update ready" prompt follows). Falls back to our dialog if
+  /// Play cannot be used here; if the customer says no to Google's prompt it is not repeated for 24 hours.
+  Future<void> _startDirect(VersionPolicy policy, DateTime now) async {
+    if (_autoStartedBuild == policy.latestBuild) return;
+    _autoStartedBuild = policy.latestBuild;
+    PlayUpdateInfo info;
+    try {
+      info = await _play.check();
+    } on PlayUnavailableException {
+      state = state.copyWith(optionalPromptPending: true); // not installed from Play, or no Play services: use our dialog
+      return;
+    }
+    // Play has not got this build for this phone yet (it can lag behind a release) or it is already downloading: wait.
+    if (!info.available || info.inProgress || !info.flexibleAllowed) return;
+    final outcome = await _play.startFlexible();
+    if (outcome == PlayUpdateOutcome.userDenied) {
+      await _store.snooze(policy.latestBuild, now.add(snoozeFor));
+    }
+  }
+
   /// The UI showed the optional dialog.
   void optionalPromptShown() {
     if (state.optionalPromptPending) state = state.copyWith(optionalPromptPending: false);
@@ -313,9 +365,11 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
     final policy = state.policy;
     final installed = state.installed;
     final configured = policy?.storeUrl.trim() ?? '';
-    final Uri? uri = configured.isNotEmpty
+    Uri? uri = configured.isNotEmpty
         ? Uri.tryParse(configured)
         : (installed != null ? StoreInfo.fallbackUrl(installed.packageName) : null);
+    // iPhone with no App Store link set by the admin: look the app up by its bundle id.
+    if (uri == null && StoreInfo.isIos && installed != null) uri = await _lookupIosStore(installed.packageName);
     if (uri == null) {
       state = state.copyWith(message: 'The store link is not available. Please contact SevoNiq support.');
       return false;

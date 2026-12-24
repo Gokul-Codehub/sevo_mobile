@@ -696,7 +696,27 @@ class HomepageConfig {
     this.themeGroceries = MobileHomeTheme.empty,
     this.themeServices = MobileHomeTheme.empty,
     this.nextScheduleChange,
+    this.storeBanners = const {},
+    this.storeHero = const {},
+    this.storeVideoSize = const {},
+    this.storeGreeting = const {},
+    this.storeCards = const {},
+    this.storeTheme = const {},
   });
+
+  /// Per-Store greeting words, quick-access cards and colours (config.mobile.storeGreeting / storeCards / storeTheme).
+  final Map<String, String> storeGreeting;
+  final Map<String, List<MobileTopCardItem>> storeCards;
+  final Map<String, MobileHomeTheme> storeTheme;
+
+  /// Per-Store banners and Home video (config.mobile.storeBanners.<slug> / storeHero.<slug>), shown on that Store's
+  /// tab of Home. Separate keys from the main banners, so builds that do not know Stores never read them.
+  final Map<String, List<MobileMediaItem>> storeBanners;
+  final Map<String, MobileMediaItem> storeHero;
+  final Map<String, String> storeVideoSize;
+
+  /// Width / height of a Store's Home video, or null for the default shape.
+  double? storeVideoAspect(String slug) => MobileHomeTheme.empty.withVideoSize(storeVideoSize[slug] ?? '').videoAspectRatio;
 
   /// When a banner / ad next starts or ends, so the app can refresh the list exactly then.
   final DateTime? nextScheduleChange;
@@ -827,6 +847,53 @@ class HomepageRepository {
         final heroVideoServices = parseHeroVideo(heroMap['services']);
         final heroVideoGroceries = parseHeroVideo(heroMap['groceries']);
 
+        // Per-Store banners / Home video (Mobile App Banners -> "Show for: Store"). Unknown to older builds.
+        final storeBanners = <String, List<MobileMediaItem>>{};
+        final rawStoreBanners = mobileSection['storeBanners'];
+        if (rawStoreBanners is Map) {
+          rawStoreBanners.forEach((k, v) {
+            final list = parseMediaList(v);
+            if (list.isNotEmpty) storeBanners[k.toString()] = list;
+          });
+        }
+        final storeGreeting = <String, String>{};
+        final rawStoreGreeting = mobileSection['storeGreeting'];
+        if (rawStoreGreeting is Map) {
+          rawStoreGreeting.forEach((k, v) {
+            final text = (v ?? '').toString().trim();
+            if (text.isNotEmpty) storeGreeting[k.toString()] = text;
+          });
+        }
+        final storeCards = <String, List<MobileTopCardItem>>{};
+        final rawStoreCards = mobileSection['storeCards'];
+        if (rawStoreCards is Map) {
+          rawStoreCards.forEach((k, v) {
+            if (v is! List) return;
+            final list = v
+                .whereType<Map>()
+                .map((m) => MobileTopCardItem.fromJson(Map<String, dynamic>.from(m)))
+                .where((c) => c.enabled)
+                .toList();
+            if (list.isNotEmpty) storeCards[k.toString()] = list;
+          });
+        }
+        final storeTheme = <String, MobileHomeTheme>{};
+        final rawStoreTheme = mobileSection['storeTheme'];
+        if (rawStoreTheme is Map) {
+          rawStoreTheme.forEach((k, v) => storeTheme[k.toString()] = MobileHomeTheme.fromJson(v));
+        }
+        final storeHero = <String, MobileMediaItem>{};
+        final storeVideoSize = <String, String>{};
+        final rawStoreHero = mobileSection['storeHero'];
+        if (rawStoreHero is Map) {
+          rawStoreHero.forEach((k, v) {
+            final item = parseHeroVideo(v);
+            if (item == null) return;
+            storeHero[k.toString()] = item;
+            storeVideoSize[k.toString()] = ((v is Map ? v['video_size'] : null) ?? '').toString().trim().toLowerCase();
+          });
+        }
+
         // Fixed 2026-09-18: topCards is now an admin-managed list (any
         // length, editable labels) rather than a fixed {groceries,
         // services} object. Still accepts that older object shape here —
@@ -902,6 +969,12 @@ class HomepageRepository {
 
         return HomepageConfig(
           nextScheduleChange: nextScheduleChange,
+          storeBanners: storeBanners,
+          storeHero: storeHero,
+          storeVideoSize: storeVideoSize,
+          storeGreeting: storeGreeting,
+          storeCards: storeCards,
+          storeTheme: storeTheme,
           offers: items,
           mobileBanners: mobileBanners,
           mobileAds: mobileAds,

@@ -1,4 +1,5 @@
 import 'book_again_section.dart';
+import 'card_panel.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -18,6 +19,7 @@ import '../../../catalog/domain/catalog_models.dart';
 import '../../../catalog/domain/catalog_providers.dart';
 import '../../../catalog/presentation/screens/combo_offers_screen.dart' show ComboOfferCard;
 import '../../../catalog/presentation/widgets/product_card.dart';
+import '../../../stores/presentation/store_shortcuts_row.dart';
 import '../../data/home_studio_repository.dart';
 import '../../data/homepage_repository.dart';
 import '../../domain/grocery_section_layout.dart';
@@ -29,7 +31,6 @@ import 'tabbed_showcase.dart';
 
 part 'home_studio_block_part2.dart';
 
-const _kGroceryPage = 'grocery_home';
 
 /// The part of Home that Sevo Home Studio controls (everything under the
 /// search bar and rotating greeting: hero video, banners, rails …).
@@ -127,7 +128,7 @@ List<Widget>? homeStudioContentSlivers(WidgetRef ref, String pageKey, {Widget? f
 // ───────────────────────── destinations ─────────────────────────
 
 void openStudioDestination(BuildContext context, StudioDestination d, String pageKey) {
-  final grocery = pageKey == _kGroceryPage;
+  final grocery = isGroceryPageKey(pageKey);
   final v = d.value;
   switch (d.type) {
     case 'url':
@@ -207,6 +208,12 @@ class StudioSectionView extends ConsumerWidget {
         return _spaced(StudioBannerCarousel(section: section, pageKey: pageKey));
       case 'quick_access_cards':
         return _spaced(_QuickAccessCards(section: section, pageKey: pageKey));
+      // The presets are Card Panel with a different starting look; the server sends the full settings.
+      case 'card_panel':
+      case 'festival_panel':
+      case 'titled_card_row':
+      case 'store_tile_grid':
+        return _spaced(CardPanel(section: section, pageKey: pageKey));
       case 'banner_product_rail':
         return _spaced(Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -227,6 +234,8 @@ class StudioSectionView extends ConsumerWidget {
       case 'bestseller_tiles':
         return _spaced(_BestsellerTiles(section: section, pageKey: pageKey));
       // Personal sections draw nothing (not even a gap) until the customer has something to show.
+      case 'store_shortcuts':
+        return StoreShortcutsRow(section: section); // draws nothing (not even a gap) when no store is live
       case 'book_again':
         return StudioBookAgain(section: section, pageKey: pageKey);
       case 'recently_viewed':
@@ -243,7 +252,7 @@ class StudioSectionView extends ConsumerWidget {
         }
         // Services page: category rails/grids must resolve against SERVICE
         // categories, never the grocery (Seller Hub) category tree.
-        if (pageKey != _kGroceryPage &&
+        if (!isGroceryPageKey(pageKey) &&
             (type == 'manual_categories' || type == 'all_categories' || type == 'category' || type.isEmpty) &&
             _isCategoryTemplate(section.template)) {
           return _spaced(_ServiceCategoryGrid(

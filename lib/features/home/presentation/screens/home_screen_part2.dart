@@ -180,7 +180,16 @@ class _StickyHomeHeader extends StatelessWidget {
                 ),
               ),
             ),
-            if (topCategoryTiles.isNotEmpty) ...[
+            // Store tabs ("All | Store 1 | ...") stay reachable while scrolling; they take the place of the category
+            // chips once a store is live (nothing shows here until then). Same icon-over-label look with an underline
+            // as the bar under Home's search box (the slim chip version, compact: true, is still available).
+            if (isGroceries) Padding(padding: const EdgeInsets.only(top: 2), child: StoreTabBar(ink: ink)),
+            if (topCategoryTiles.isNotEmpty)
+              HideWhenStoresExist(
+                active: isGroceries,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
               const SizedBox(height: 8),
               SizedBox(
                 height: AppResponsive.scaledHeight(context, 34),
@@ -240,7 +249,9 @@ class _StickyHomeHeader extends StatelessWidget {
                   },
                 ),
               ),
-            ],
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -458,7 +469,12 @@ class _HomeHeroVideo extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cfg = ref.watch(homepageConfigProvider).valueOrNull;
-    final item = mode == HomeFlowMode.groceries ? cfg?.heroVideoGroceries : cfg?.heroVideoServices;
+    // A Store's tab has its own Home video (Mobile App Banners -> Show for: Store); "All" and Services are unchanged.
+    final storeSlug = mode == HomeFlowMode.groceries ? ref.watch(activeStoreProvider)?.slug : null;
+    final item = storeSlug != null
+        ? cfg?.storeHero[storeSlug]
+        : (mode == HomeFlowMode.groceries ? cfg?.heroVideoGroceries : cfg?.heroVideoServices);
+    final aspectRatio = storeSlug != null ? (cfg?.storeVideoAspect(storeSlug) ?? this.aspectRatio) : this.aspectRatio;
     if (item == null) {
       // Config still loading: keep the hero's space with a soft glow so the header doesn't pop open later.
       if (ref.watch(homepageConfigProvider).isLoading) {

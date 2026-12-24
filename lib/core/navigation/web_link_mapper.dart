@@ -149,7 +149,7 @@ AppLink resolveWebLink(String rawUrl, {Set<String>? knownCategorySlugs}) {
 
   // Any other path the app itself has a screen for opens that screen, not the website.
   const appPrefixes = [
-    '/categories/', '/services/', '/products/', '/recipes/', '/brand/', '/baskets/', '/grocery-orders',
+    '/categories/', '/services/', '/products/', '/recipes/', '/brand/', '/stores/', '/baskets/', '/grocery-orders',
     '/groceries/seller-hub', '/vegetables/seller-hub', '/search', '/goods-transport/', '/ac-inspection',
     '/feedback/', '/work-extension/',
   ];
