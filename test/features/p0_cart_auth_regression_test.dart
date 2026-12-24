@@ -29,6 +29,12 @@ class MockSecureStorage implements SecureStorage {
   Future<void> setBrowseLocationJson(String json) async => _data['browse_location'] = json;
 
   @override
+  Future<String?> getAddressesCacheJson() async => _data['addresses_cache'];
+
+  @override
+  Future<void> setAddressesCacheJson(String json) async => _data['addresses_cache'] = json;
+
+  @override
   Future<String?> getAccessToken() async => _data['access_token'];
 
   @override

@@ -59,6 +59,7 @@ void main() {
   testWidgets('nothing loaded: the splash loader covers the screen', (tester) async {
     final h = _Harness(configFails: true, categoriesFail: true);
     await h.pump(tester);
+    await tester.pump(const Duration(milliseconds: 1)); // skeletonFor is zero here: let that timer fire
     await tester.pump();
     expect(find.text(_tagline), findsOneWidget);
     final overlay = tester.getRect(find.byType(Material).last);

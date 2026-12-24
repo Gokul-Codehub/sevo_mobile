@@ -101,6 +101,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     } catch (e) {
       AppLogger.d('[SWALLOWED]', 'splash_screen:83 $e'); // best-effort; logged in debug builds only
     }
+    if (!mounted) return; // the splash was closed while waiting: `ref` can no longer be used
     // The Store tabs normally come from the saved copy in a few ms; give them a short bounded wait so they are drawn
     // together with Home, and never hold the customer here if the very first load is slow.
     try {

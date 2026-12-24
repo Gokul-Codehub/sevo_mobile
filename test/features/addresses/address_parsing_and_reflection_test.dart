@@ -3,6 +3,7 @@ import 'package:calservices_customer/features/addresses/domain/address_models.da
 import 'package:calservices_customer/features/addresses/domain/address_notifier.dart';
 import 'package:calservices_customer/features/auth/domain/auth_models.dart';
 import 'package:calservices_customer/features/auth/domain/auth_notifier.dart';
+import 'package:calservices_customer/features/booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
 import 'package:calservices_customer/features/catalog/domain/catalog_providers.dart';
 import 'package:calservices_customer/features/home/presentation/screens/home_screen.dart';
 import 'package:flutter/material.dart';
@@ -122,6 +123,8 @@ void main() {
                   name: 'Pradeep M',
                   phone: '+919876543210',
                 )),
+            // A saved address is only used for a signed-in customer; a guest sees the place detected on the phone.
+            isUserAuthenticatedProvider.overrideWithValue(true),
             categoriesProvider.overrideWith((ref) async => const []),
             selectedAddressProvider.overrideWith((ref) => selected),
             customerLocationProvider.overrideWith((ref) => _TestCustomerLocationNotifier()),
@@ -135,7 +138,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('HOME: ${selected.formattedAddress}'), findsOneWidget);
+      // The strip shows the short form of the address (first three parts).
+      expect(find.text('HOME: Trinity Home Decors, KCC NAGAR, Hosur'), findsOneWidget);
       expect(find.text('DELIVERING TO'), findsOneWidget);
 
       // Tear the screen down and let any one-shot timers (banners, retries) fire, so none is left pending.

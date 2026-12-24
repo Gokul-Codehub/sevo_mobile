@@ -1,4 +1,5 @@
 import 'package:calservices_customer/features/home/presentation/screens/home_screen.dart';
+import 'package:calservices_customer/features/home/presentation/widgets/home_layout_skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,8 +15,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
-    // with nothing loaded the full-screen loader is what shows
-    expect(find.text('Everything you need, delivered at your doorstep'), findsWidgets);
+    // with nothing loaded yet, the skeleton shaped like Home is what shows (home_load_gate_test covers what follows)
+    expect(find.byType(HomeScreenSkeleton), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });

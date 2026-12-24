@@ -566,7 +566,7 @@ class _BottomActions extends ConsumerWidget {
       final preBook = FilledButton.icon(
         onPressed: () => context.push('/prebooking?product=$sellerId'),
         icon: const Icon(Icons.event_available_rounded, size: 19),
-        label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Pre-book', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800))),
+        label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Pre-order', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800))),
         style: FilledButton.styleFrom(
           backgroundColor: const Color(0xFF157038),
           foregroundColor: Colors.white,

@@ -8,6 +8,11 @@ import 'product_variant_sheet.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/app_toast.dart';
 import '../../../booking/domain/cart_notifier.dart';
+import '../../../booking/domain/marketplace_cart.dart' show sellerProductIdOf;
+import '../../../booking/presentation/screens/cart_host_screen.dart' show cartTabProvider;
+import '../../../prebooking/data/prebooking_repository.dart' show preBookProductProvider;
+import '../../../prebooking/domain/prebooking_cart.dart';
+import '../../../../shared/widgets/cart_fly.dart' show flyToCart;
 import '../../domain/catalog_models.dart';
 import '../../../../shared/widgets/motion.dart';
 
@@ -57,9 +62,50 @@ class ProductCardStyle {
 /// reads/writes this instead of the normal cart. A card given this is also always "available" (pre-booking is for
 /// items that are out of stock today).
 class CardAddOverride {
-  const CardAddOverride({required this.quantityOf, required this.setQuantity});
+  const CardAddOverride({required this.quantityOf, required this.setQuantity, this.preOrder = false});
+
+  /// Draws the button as "Pre-order" (its own colour) instead of "Add".
+  final bool preOrder;
   final int Function(WidgetRef ref) quantityOf;
   final void Function(WidgetRef ref, int quantity) setQuantity;
+}
+
+/// For a sold-out product that the admin put on the Pre Booking list: the control behind its "Pre-order" button, which
+/// fills the Pre-book basket. Null for anything in stock or not on that list (the card then stays "OUT OF STOCK").
+CardAddOverride? _preOrderControl(BuildContext context, WidgetRef ref, ServiceItem service) {
+  if (service.inStock) return null;
+  final sellerId = sellerProductIdOf(service);
+  if (sellerId == null) return null;
+  final product = ref.watch(preBookProductProvider(sellerId));
+  if (product == null) return null;
+  return CardAddOverride(
+    preOrder: true,
+    quantityOf: (r) => r.watch(preBookCartProvider.select((m) => m[sellerId]?.quantity ?? 0)),
+    setQuantity: (r, quantity) {
+      final basket = r.read(preBookCartProvider.notifier);
+      final before = basket.quantityOf(sellerId);
+      basket.setQuantity(product, quantity);
+      if (quantity <= before) return;
+      flyToCart(context, imageUrl: service.imageUrl, title: service.title);
+      if (before > 0) return;
+      // Read now: the card may be gone by the time the customer taps "View".
+      final tab = r.read(cartTabProvider.notifier);
+      final router = GoRouter.maybeOf(context);
+      // The Pre Booking price is set by the admin and can differ from the price on the card, so say it here.
+      final price = product.price == null ? '' : ' at ₹${product.price}';
+      AppToast.show(
+        context,
+        '${service.title} added to Pre-order$price. Pick a delivery day in your cart.',
+        actionLabel: router == null ? null : 'View',
+        onAction: router == null
+            ? null
+            : () {
+                tab.state = 1;
+                router.push('/cart');
+              },
+      );
+    },
+  );
 }
 
 class ProductCard extends ConsumerWidget {
@@ -482,7 +528,9 @@ class ProductCard extends ConsumerWidget {
   ) {
     // The reference design cuts a notch out of the card's bottom-right
     // corner and seats the Add button in it (with a soft white ring).
-    final notch = showAddButton && showImage && (service.inStock || addOverride != null);
+    // A sold-out card gets a "Pre-order" button in the same place when the product can be pre-booked.
+    final control = addOverride ?? (showAddButton ? _preOrderControl(context, ref, service) : null);
+    final notch = showAddButton && showImage && (service.inStock || control != null);
     final nW = notch ? _notchW : 0.0;
     // Align first: grids hand the card a tight cell height that is a little
     // taller than its content, which left the notch button (anchored to the
@@ -599,13 +647,32 @@ class ProductCard extends ConsumerWidget {
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(5),
                                   ),
-                                  child: const Text(
-                                    'OUT OF STOCK',
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.error,
-                                      letterSpacing: 0.3,
+                                  // Scales down instead of wrapping on the narrow 3-column cards.
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Text(
+                                          'OUT OF STOCK',
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.error,
+                                            letterSpacing: 0.3,
+                                          ),
+                                        ),
+                                        if (control?.preOrder ?? false)
+                                          const Text(
+                                            'Pre-order it for later',
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              height: 1.35,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF9A3412),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -805,7 +872,7 @@ class ProductCard extends ConsumerWidget {
             height: _notchH,
             child: Align(
               alignment: Alignment.bottomCenter,
-              child: _NotchAddButton(service: service, control: addOverride),
+              child: _NotchAddButton(service: service, control: control),
             ),
           ),
       ],
@@ -853,6 +920,8 @@ class QuickAddControl extends ConsumerWidget {
         0;
 
     if (!service.inStock) {
+      final preOrder = _preOrderControl(context, ref, service);
+      if (preOrder != null) return _NotchAddButton(service: service, control: preOrder);
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
@@ -985,6 +1054,13 @@ const _addGradient = LinearGradient(
   colors: [Color(0xFF2FA354), Color(0xFF14612F)],
 );
 
+/// "Pre-order" (sold out today, booked for a later day) has its own colour so it is never mistaken for "Add".
+const _preOrderGradient = LinearGradient(
+  begin: Alignment.topCenter,
+  end: Alignment.bottomCenter,
+  colors: [Color(0xFFC2570C), Color(0xFF9A3412)],
+);
+
 Path _notchedCardPath(Size s, bool notch, [double radius = 18.0]) {
   final r = radius.clamp(0.0, s.shortestSide / 2).toDouble();
   const rn = 14.0;
@@ -1076,7 +1152,8 @@ class _NotchAddButton extends ConsumerWidget {
     // Pre Booking is for items with no stock today, so the shelf stock is no limit there (the basket caps at 99).
     final maxQty = ov != null ? 99 : service.maxQuantity;
     final atMax = qty >= maxQty;
-    const gradient = _addGradient;
+    final preOrder = ov?.preOrder ?? false;
+    final gradient = preOrder ? _preOrderGradient : _addGradient;
     Widget inner;
     if (qty == 0) {
       inner = PressScale(
@@ -1096,26 +1173,33 @@ class _NotchAddButton extends ConsumerWidget {
               gradient: gradient,
               borderRadius: BorderRadius.circular(18),
             ),
-            child: const FittedBox(
+            child: Padding(
+              // Keeps "Pre-order" clear of the button's rounded ends on every card width.
+              padding: EdgeInsets.symmetric(horizontal: preOrder ? 5 : 0),
+              child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.shopping_cart_outlined,
-                    size: 13,
-                    color: Colors.white,
-                  ),
-                  SizedBox(width: 3),
+                  // "Pre-order" needs the whole width of the button to stay readable, so it has no icon.
+                  if (!preOrder) ...const [
+                    Icon(
+                      Icons.shopping_cart_outlined,
+                      size: 13,
+                      color: Colors.white,
+                    ),
+                    SizedBox(width: 3),
+                  ],
                   Text(
-                    'Add',
+                    preOrder ? 'Pre-order' : 'Add',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: preOrder ? 9 : 11,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ),
@@ -1162,7 +1246,7 @@ class _NotchAddButton extends ConsumerWidget {
                 atMax
                     ? () => AppToast.show(
                         context,
-                        'Only $maxQty in stock',
+                        ov != null ? 'You can book up to $maxQty of one item' : 'Only $maxQty in stock',
                         type: AppToastType.error,
                       )
                     : () {

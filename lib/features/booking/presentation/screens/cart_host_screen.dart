@@ -6,6 +6,7 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/cart_fly.dart' show preBookLanded;
 import '../../../prebooking/data/prebooking_repository.dart';
 import '../../../prebooking/domain/prebooking_cart.dart';
+import '../../../prebooking/presentation/prebook_sync_notice.dart';
 import '../../../prebooking/presentation/prebooking_review_screen.dart';
 import '../../domain/cart_notifier.dart';
 import 'grocery_cart_screen.dart';
@@ -37,6 +38,7 @@ class CartHostScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    showPreBookSyncNotice(context, ref);
     final show = ref.watch(cartTabsAvailableProvider);
     if (!show) return const GroceryCartScreen();
     final tab = ref.watch(effectiveCartTabProvider);
@@ -106,7 +108,7 @@ class CartTabBar extends ConsumerWidget implements PreferredSizeWidget {
       child: Stack(children: [
         Row(children: [
           tab(0, Icons.shopping_basket_outlined, 'Groceries', groceries),
-          tab(1, Icons.event_available_outlined, 'Pre-book', preBook),
+          tab(1, Icons.event_available_outlined, 'Pre-order', preBook),
         ]),
         // The green underline glides from one tab to the other.
         AnimatedAlign(

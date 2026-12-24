@@ -254,7 +254,8 @@ class PushManager {
     return resolveWebLink(safe).route;
   }
 
-  /// Only in-app paths: never a full URL or a protocol-relative link.
+  /// An in-app path, or a website / store link ([isExternalLink]) that is opened OUTSIDE the app. Everything else
+  /// (protocol-relative links, javascript:, intent: ...) is refused.
   static String? safeRoute(String? route) {
     if (route == null) return null;
     final r = route.trim();

@@ -7,6 +7,7 @@ import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
 import 'prebooking_models.dart';
+import '../domain/prebooking_cart.dart';
 
 /// What the review screen sends: the same body for a cash booking and for starting an online payment.
 class PreBookRequest {
@@ -134,6 +135,13 @@ final preBookProductsProvider = FutureProvider.autoDispose<List<PreBookCategory>
   switch (result) {
     case Success(:final data):
       Future<void>.delayed(const Duration(minutes: 3), link.close);
+      // Keep the Pre Booking basket honest: products the admin removed leave it, changed prices are refreshed.
+      Future<void>.microtask(() {
+        try {
+          final message = ref.read(preBookCartProvider.notifier).reconcile(data).message;
+          if (message != null) ref.read(preBookSyncNoticeProvider.notifier).state = message;
+        } catch (_) {} // the provider may already be gone; the basket is then simply left as it was
+      });
       debugPrint('[PreBook] products: ${data.length} categories, ids=${[for (final c in data) ...c.products.map((p) => p.sellerProductId)]}');
       return data;
     case Failure(:final error):
@@ -166,6 +174,18 @@ final preBookedOrderNumbersProvider = Provider<Set<String>>((ref) {
 final preBookNumberByOrderProvider = Provider<Map<String, String>>((ref) {
   final list = ref.watch(myPreBookingsProvider).valueOrNull ?? const <PreBooking>[];
   return {for (final b in list) if ((b.fulfilledOrderNumber ?? '').isNotEmpty) b.fulfilledOrderNumber!: b.orderNumber};
+});
+
+/// The admin's Pre Booking entry for a Seller Hub product (by its product id), or null when it cannot be pre-booked.
+/// Drives the "Pre-order" button on sold-out product cards.
+final preBookProductProvider = Provider.autoDispose.family<PreBookProduct?, int>((ref, sellerProductId) {
+  final cats = ref.watch(preBookProductsProvider).valueOrNull ?? const <PreBookCategory>[];
+  for (final c in cats) {
+    for (final p in c.products) {
+      if (p.sellerProductId == sellerProductId) return p;
+    }
+  }
+  return null;
 });
 
 /// Is this Seller Hub product (by its product id) on the Pre Booking list? Drives the "Pre-book" button on a sold-out

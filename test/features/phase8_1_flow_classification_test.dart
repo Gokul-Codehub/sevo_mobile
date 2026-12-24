@@ -6,6 +6,7 @@ import 'package:calservices_customer/features/booking/domain/booking_providers.d
 import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
 import 'package:calservices_customer/features/booking/presentation/screens/checkout_screen.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
+import 'package:calservices_customer/features/catalog/domain/catalog_providers.dart';
 import 'package:calservices_customer/features/catalog/presentation/screens/category_detail_screen.dart';
 import 'package:calservices_customer/features/catalog/presentation/widgets/service_card.dart';
 import 'package:calservices_customer/features/logistics/domain/logistics_models.dart';
@@ -57,6 +58,28 @@ class _MockSuccessAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// The catalogue answers at once with nothing in it, so the category page is tested without the network.
+final _emptyCatalogue = <Override>[
+  categoriesProvider.overrideWith((ref) async => const <Category>[]),
+  subServicesProvider.overrideWith((ref, slug) async => const <Subcategory>[]),
+  categoryServicesProvider.overrideWith((ref, param) async => const <ServiceItem>[]),
+  vegetableDepartmentsProvider.overrideWith((ref) async => const []),
+  approvedVegetableCategorySlugsProvider.overrideWith((ref) async => const <String>{}),
+];
+
+/// The page has looping artwork, so it never "settles": show a second of it instead of using pumpAndSettle.
+Future<void> _showPage(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
+/// Closes the page and lets its one-shot timers run out, so none is left pending when the test ends.
+Future<void> _closePage(WidgetTester tester, ProviderContainer container) async {
+  await tester.pumpWidget(const SizedBox());
+  container.dispose();
+  await tester.pump(const Duration(minutes: 2));
 }
 
 void main() {
@@ -191,7 +214,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(overrides: _emptyCatalogue);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -208,7 +231,7 @@ void main() {
           ),
         );
 
-        await tester.pumpAndSettle();
+        await _showPage(tester);
 
         expect(find.byType(AppBar), findsOneWidget);
         expect(find.byIcon(Icons.search), findsOneWidget);
@@ -218,6 +241,7 @@ void main() {
 
         final titleRect = tester.getRect(titleFinder);
         expect(titleRect.height, lessThanOrEqualTo(30.0));
+        await _closePage(tester, container);
       });
     }
 
@@ -238,7 +262,7 @@ void main() {
         slug: 'ac_appliance',
       );
 
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: _emptyCatalogue);
       container.read(cartProvider.notifier).addService(beetroot, quantity: 5);
 
       await tester.pumpWidget(
@@ -253,10 +277,11 @@ void main() {
         ),
       );
 
-      await tester.pumpAndSettle();
+      await _showPage(tester);
 
       expect(find.text('Continue adding or go to cart'), findsNothing);
       expect(find.text('Go to Cart'), findsNothing);
+      await _closePage(tester, container);
     });
 
     // ── FLOW-18: BookingActionController createBooking preserves grocery cart ─

@@ -7,8 +7,11 @@ const int _offset = 800000000;
 const int _offsetEnd = 899999999;
 
 /// The Seller Hub product id behind a cart line, or null when the line is not a Seller Hub product.
-int? marketplaceProductIdOf(CartItem item) {
-  final id = item.service.id;
+int? marketplaceProductIdOf(CartItem item) => sellerProductIdOf(item.service);
+
+/// The Seller Hub product id behind a product card, or null when it is not a Seller Hub product.
+int? sellerProductIdOf(ServiceItem service) {
+  final id = service.id;
   return id > _offset && id <= _offsetEnd ? id - _offset : null;
 }
 

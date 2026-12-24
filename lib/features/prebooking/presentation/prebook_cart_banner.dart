@@ -16,7 +16,7 @@ class PreBookCartBanner extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Semantics(
         button: true,
-        label: 'Out of stock or need it in bulk? Pre-book fruits and vegetables. Pay after delivery.',
+        label: 'Out of stock or need it in bulk? Pre-order fruits and vegetables. Pay after delivery.',
         child: GestureDetector(
           onTap: () => context.push('/prebooking'),
           child: ClipRRect(
@@ -24,7 +24,7 @@ class PreBookCartBanner extends ConsumerWidget {
             child: AspectRatio(
               aspectRatio: 1208 / 138,
               child: Image.asset(
-                'assets/images/prebook_banner_maroon.png',
+                'assets/images/preorder_banner_maroon.png',
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),

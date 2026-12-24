@@ -159,11 +159,16 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
         );
     if (!mounted) return;
     if (!completion.askServer) {
+      // A gateway error (UPI left pending, bank timeout) can still end with money taken: the server then creates the
+      // pre-order by itself a little later, so never invite a second payment without this warning.
+      if (!completion.cancelledByUser) ref.invalidate(myPreBookingsProvider);
       setState(() {
         _busy = false;
-        _error = completion.cancelledByUser ? null : (completion.message ?? 'Payment was not completed.');
+        _error = completion.cancelledByUser
+            ? null
+            : '${plainGatewayReason(completion.message)} If money was deducted, your pre-order will appear in My Bookings shortly - please check there before paying again.';
       });
-      if (completion.cancelledByUser) AppToast.show(context, 'Payment cancelled. Nothing was booked.', type: AppToastType.info);
+      if (completion.cancelledByUser) AppToast.show(context, 'Payment cancelled. Nothing was ordered.', type: AppToastType.info);
       return;
     }
     final verified = await repo.verifyOnline(
@@ -181,7 +186,7 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
         ref.invalidate(myPreBookingsProvider);
         setState(() {
           _busy = false;
-          _error = "We couldn't confirm your payment yet (${error.message}). If money was deducted, check My bookings in a few minutes or contact support.";
+          _error = "We couldn't confirm your payment yet (${error.message}). If money was deducted, your pre-order will appear in My Bookings shortly - please check there before paying again, or contact support.";
         });
     }
   }
@@ -203,7 +208,7 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Confirm your Pre Booking', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                const Text('Confirm your pre-order', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.navy)),
                 const SizedBox(height: 4),
                 const Text('Please check the delivery address before we book.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                 const SizedBox(height: 14),
@@ -267,7 +272,7 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
                       const Text('TOTAL AMOUNT', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
                     ]),
                     Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(_pay == _Pay.cash ? 'Place Pre Booking' : 'Pay & Book', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+                      Text(_pay == _Pay.cash ? 'Place pre-order' : 'Pay & pre-order', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
                       const SizedBox(width: 6),
                       const Icon(Icons.arrow_forward_rounded, size: 20),
                     ]),
@@ -333,13 +338,13 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
                 onPressed: () => Navigator.of(context).canPop() ? Navigator.of(context).pop() : context.go('/'),
               )
             : null,
-        title: Text(widget.embedded ? 'My Cart' : 'Review Pre Booking', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy, fontSize: 18)),
+        title: Text(widget.embedded ? 'My Cart' : 'Review pre-order', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy, fontSize: 18)),
       ),
       bottomNavigationBar: lines.isEmpty ? null : _bottomBar(total, slotsAsync.valueOrNull),
       body: lines.isEmpty && !_busy
           ? EmptyState(
               icon: Icons.shopping_basket_outlined,
-              title: 'Your Pre Booking is empty',
+              title: 'Your pre-order is empty',
               body: 'Add vegetables or fruits to book them ahead.',
               actionLabel: 'Browse fruits & vegetables',
               onAction: () => widget.embedded ? context.push('/prebooking') : context.pop(),
@@ -451,7 +456,7 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
                               ],
                               if (!slots.sameDayEnabled) ...[
                                 const SizedBox(height: 10),
-                                const Text('Same-day Pre Booking is not available. Earliest delivery is tomorrow.', style: TextStyle(fontSize: 11.5, color: AppColors.textHint)),
+                                const Text('Same-day pre-order is not available. Earliest delivery is tomorrow.', style: TextStyle(fontSize: 11.5, color: AppColors.textHint)),
                               ],
                             ]),
                     ),
@@ -472,7 +477,7 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
                       ]),
                     ),
                     const SizedBox(height: 8),
-                    const Text('Prices are the Pre Booking prices at the time of booking. We confirm your booking, then deliver it in your chosen slot.', style: TextStyle(fontSize: 11.5, color: AppColors.textHint, height: 1.35)),
+                    const Text('Prices are the pre-order prices at the time you order. We confirm your pre-order, then deliver it in your chosen slot.', style: TextStyle(fontSize: 11.5, color: AppColors.textHint, height: 1.35)),
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       Container(
@@ -628,7 +633,7 @@ class _ConfirmedSheet extends StatelessWidget {
           child: const Icon(Icons.check_rounded, size: 38, color: _green),
         ),
         const SizedBox(height: 14),
-        const Text('Pre Booking placed', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: AppColors.navy)),
+        const Text('Pre-order placed', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: AppColors.navy)),
         const SizedBox(height: 6),
         Text('Booking #${booking.orderNumber}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
         if (date.isNotEmpty) ...[
@@ -636,12 +641,12 @@ class _ConfirmedSheet extends StatelessWidget {
           Text('$date  •  ${booking.slotWindow}', style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
         ],
         const SizedBox(height: 14),
-        const Text('We will confirm your booking shortly. You can follow it under Bookings, Pre-bookings.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary)),
+        const Text('We will confirm your pre-order shortly. You can follow it under Bookings, Pre-orders.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary)),
         const SizedBox(height: 20),
         FilledButton(
           onPressed: onDone,
           style: FilledButton.styleFrom(backgroundColor: _green, minimumSize: const Size.fromHeight(52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
-          child: const Text('View my Pre Bookings', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          child: const Text('View my pre-orders', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
         ),
       ]),
     );

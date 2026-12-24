@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
+import '../../../core/errors/friendly_message.dart';
 import '../../../routing/app_router.dart' show rootNavigatorKey;
 import '../../payment/domain/payment_models.dart';
 import '../../payment/presentation/screens/paytm_checkout_screen.dart';
@@ -19,6 +20,15 @@ class PaymentCompletion {
   final String paymentId;
   final String signature;
   final String? message;
+}
+
+/// The gateway's reason, only when it is a short plain sentence. [FriendlyMessage.polish] replaces a WHOLE message when
+/// any part looks technical ("timed out", JSON, too long), which would also drop the "check before paying again"
+/// warning that follows it - so a reason it would replace is swapped for a neutral one here first.
+String plainGatewayReason(String? raw) {
+  final reason = (raw ?? '').trim();
+  final plain = reason.isNotEmpty && reason.length <= 80 && FriendlyMessage.polish(reason) == reason;
+  return plain ? reason : 'Payment was not completed.';
 }
 
 /// Opens the gateway the SERVER chose for this order and reports how it ended.

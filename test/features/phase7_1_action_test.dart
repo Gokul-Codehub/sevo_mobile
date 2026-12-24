@@ -97,6 +97,10 @@ void main() {
     expect(container.read(cartProvider).length, equals(1));
     expect(container.read(cartProvider).first.service.id, equals(800000228));
     expect(find.text('Cart Screen Rendered'), findsOneWidget);
+
+    // Adding to the cart schedules a server sync 10 s later; disposing the cart cancels it.
+    await tester.pumpWidget(const SizedBox());
+    container.dispose();
   });
 
   // ──────────────────────────────────────────────────────────────────────────

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
+import '../../../booking/domain/marketplace_cart.dart' show sellerProductIdOf;
+import '../../../prebooking/data/prebooking_repository.dart' show preBookProductProvider;
 import '../../domain/catalog_models.dart';
 import 'product_card.dart';
 
@@ -10,7 +12,7 @@ import 'product_card.dart';
 /// (250 ml / 500 ml, 1 kg / 5 kg ...). Opened from the pack-size chip on a
 /// grocery [ProductCard]; each pack is a row with its photo, price, MRP and
 /// its own Add / stepper (the same cart control the cards use). A pack that is
-/// out of stock shows "Sold out".
+/// out of stock shows "Pre-order" when the admin opened it for Pre Booking, else "Sold out".
 Future<void> showProductVariantSheet(BuildContext context, ServiceItem product) {
   return showModalBottomSheet<void>(
       useRootNavigator: true,
@@ -101,15 +103,17 @@ class _VariantSheet extends ConsumerWidget {
   }
 }
 
-class _VariantRow extends StatelessWidget {
+class _VariantRow extends ConsumerWidget {
   const _VariantRow({required this.option, required this.isCurrent});
 
   final ServiceItem option;
   final bool isCurrent;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final soldOut = !option.inStock;
+    final sellerId = sellerProductIdOf(option);
+    final canPreOrder = soldOut && sellerId != null && ref.watch(preBookProductProvider(sellerId)) != null;
     final pct = option.discountPercent;
     return Container(
       padding: const EdgeInsets.all(10),
@@ -213,8 +217,8 @@ class _VariantRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          // Add / stepper — or "Sold out" when the pack is unavailable.
-          soldOut
+          // Add / stepper — "Pre-order" for a sold-out pack that can be pre-booked, else "Sold out".
+          soldOut && !canPreOrder
               ? const Text(
                   'Sold out',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textHint),

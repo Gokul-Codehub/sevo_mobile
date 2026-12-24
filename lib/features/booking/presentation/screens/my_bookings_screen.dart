@@ -438,7 +438,7 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
               ),
               const SizedBox(width: 8),
               _CategoryFilterChip(
-                label: 'Pre-bookings',
+                label: 'Pre-orders',
                 selected: _categoryFilter == _BookingCategoryFilter.preBookings,
                 color: AppColors.navy,
                 onTap: () => setState(() =>

@@ -90,6 +90,7 @@ class _OrderInvoicesCardState extends ConsumerState<OrderInvoicesCard> {
                   Text('${inv.isCreditNote ? 'Credit note' : 'Tax invoice'} ${inv.number}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                 ]),
               ),
+              const SizedBox(width: 12),
               OutlinedButton.icon(
                 onPressed: _busy == null ? () => _download(inv) : null,
                 icon: _busy == inv.number

@@ -173,16 +173,21 @@ void main() {
     expect(navigated, ['/track/7']);
   });
 
-  test('routes must be in-app paths (no URLs, no protocol-relative links)', () {
+  test('routes are in-app paths or website / store links; nothing else', () {
     expect(PushManager.safeRoute('/bookings/1'), '/bookings/1');
-    for (final bad in ['https://evil.com', '//evil.com', 'bookings/1', r'/a\b', 'javascript:alert(1)', '/x://y', null, '']) {
+    for (final link in ['https://example.com/offer', 'market://details?id=com.caldim.sevo_customer', 'itms-apps://apps.apple.com/app/id1']) {
+      expect(PushManager.safeRoute(link), link); // opened outside the app, never as an app screen
+    }
+    for (final bad in ['//evil.com', 'intent://evil.com', 'file:///etc/hosts', 'https://', 'bookings/1', r'/a\b', 'javascript:alert(1)', '/x://y', null, '']) {
       expect(PushManager.safeRoute(bad), isNull, reason: '$bad');
     }
   });
 
   test('a malicious route in a tap is ignored', () async {
     await manager.start();
-    messaging.opened.add(const PushMessage(data: {'route': 'https://evil.com'}));
+    for (final bad in ['//evil.com', 'javascript:alert(1)', 'intent://evil.com']) {
+      messaging.opened.add(PushMessage(data: {'route': bad}));
+    }
     await pump();
     expect(navigated, isEmpty);
   });
@@ -213,7 +218,8 @@ void main() {
     expect(PushManager.appRouteFor('/tracking/abc-123'), '/track/abc-123');
     expect(PushManager.appRouteFor('/track/abc-123'), '/track/abc-123');
     expect(PushManager.appRouteFor('/booking/services?category=electrician'), startsWith('/categories'));
-    expect(PushManager.appRouteFor('https://evil.com'), isNull);
+    expect(PushManager.appRouteFor('https://example.com/offer'), 'https://example.com/offer'); // opened in the browser
+    expect(PushManager.appRouteFor('//evil.com'), isNull);
     expect(PushManager.appRouteFor(null), isNull);
     expect(PushManager.appRouteFor('/totally-unknown-page'), isNull);
   });

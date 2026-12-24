@@ -81,12 +81,39 @@ void main() {
     expect(a.calls.last.data, {'order_id': 'order_X1', 'transaction_id': 'pay_1', 'signature': 'sig'});
   });
 
-  test('a cancelled or failed payment creates nothing and never calls verify', () async {
+  test('the customer closing the payment screen creates nothing and never calls verify', () async {
     final a = _Adapter();
-    final r = await repoFor(a).payOnline([item()], checkout(), launcher: _Launcher(const PaymentCompletion(askServer: false, message: 'Payment cancelled')));
+    final r = await repoFor(a).payOnline([item()], checkout(),
+        launcher: _Launcher(const PaymentCompletion(askServer: false, cancelledByUser: true, message: 'Payment cancelled')));
     expect(r, isA<Failure<List<GroceryOrder>>>());
     expect((r as Failure).error.message, 'Payment cancelled');
     expect(a.calls.any((c) => c.path.contains('verify-payment')), isFalse);
+  });
+
+  test('a gateway error looks for an order first; verify is never called', () async {
+    final a = _Adapter();
+    final phases = <PaymentPhase>[];
+    await repoFor(a).payOnline([item()], checkout(),
+        launcher: _Launcher(const PaymentCompletion(askServer: false, message: 'Your bank declined the payment.')),
+        failureCheckTimeout: Duration.zero,
+        onPhase: phases.add);
+    expect(phases, [PaymentPhase.confirming, PaymentPhase.idle]);
+    expect(a.calls.any((c) => c.path.contains('verify-payment')), isFalse);
+  });
+
+  test('whatever the gateway says, the customer is always warned to check before paying again', () async {
+    const neutral = 'Payment was not completed.';
+    for (final (said, shown) in [
+      ('Your bank declined the payment.', 'Your bank declined the payment.'),
+      ('Bank timed out.', neutral),
+      ('{"error":{"code":"BAD_REQUEST_ERROR"}}', neutral),
+      ('x' * 300, neutral),
+      (null, neutral),
+    ]) {
+      final r = await repoFor(_Adapter()).payOnline([item()], checkout(),
+          launcher: _Launcher(PaymentCompletion(askServer: false, message: said)), failureCheckTimeout: Duration.zero);
+      expect((r as Failure).error.message, allOf(startsWith(shown), contains('check there before paying again')), reason: '$said');
+    }
   });
 
   test('Paytm: the page was closed, the server is still asked to confirm with empty ids', () async {
@@ -99,7 +126,7 @@ void main() {
 
   test('the server refusing the payment is reported; no order is claimed', () async {
     final a = _Adapter(verifyStatus: 400, verifyBody: {'success': false, 'message': 'Payment not completed.', 'code': 'PAYMENT_FAILED'});
-    final r = await repoFor(a).payOnline([item()], checkout(), launcher: _Launcher(const PaymentCompletion(askServer: true, paymentId: 'p', signature: 's')));
+    final r = await repoFor(a).payOnline([item()], checkout(), launcher: _Launcher(const PaymentCompletion(askServer: true, paymentId: 'p', signature: 's')), confirmTimeout: Duration.zero);
     expect(r, isA<Failure<List<GroceryOrder>>>());
   });
 

@@ -31,7 +31,7 @@ class PreBookingsView extends ConsumerWidget {
       if (hideOrderNumbers.contains(b.fulfilledOrderNumber)) return false;
       if (b.isActive != active) return false;
       if (q.isEmpty) return true;
-      final hay = [b.orderNumber, b.statusLabel, b.slotWindow, 'pre booking prebooking', for (final i in b.items) i.title].join(' ').toLowerCase();
+      final hay = [b.orderNumber, b.statusLabel, b.slotWindow, 'pre booking prebooking pre-order preorder pre order', for (final i in b.items) i.title].join(' ').toLowerCase();
       return q.split(RegExp(r'\s+')).every(hay.contains);
     }).toList();
   }
@@ -57,9 +57,9 @@ class PreBookingsView extends ConsumerWidget {
               const SizedBox(height: 80),
               EmptyState(
                 icon: Icons.event_available_outlined,
-                title: active ? 'No active Pre Bookings' : 'No past Pre Bookings',
-                body: active ? 'Book vegetables and fruits ahead and pick your delivery slot.' : 'Your fulfilled or cancelled Pre Bookings will appear here.',
-                actionLabel: active ? 'Pre-book now' : null,
+                title: active ? 'No active pre-orders' : 'No past pre-orders',
+                body: active ? 'Order vegetables and fruits ahead and pick your delivery slot.' : 'Your fulfilled or cancelled pre-orders will appear here.',
+                actionLabel: active ? 'Pre-order now' : null,
                 onAction: active ? () => context.push('/prebooking') : null,
               ),
             ]),

@@ -269,7 +269,7 @@ class _OrderCardState extends ConsumerState<OrderCard> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(6)),
-                child: const Text('PRE-BOOKED', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
+                child: const Text('PRE-ORDER', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
               ),
             ],
               ]),
@@ -616,7 +616,7 @@ class _Header extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(20)),
-                child: const Text('Pre-booked', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _green)),
+                child: const Text('Pre-ordered', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _green)),
               ),
             if (o.paymentStatus.isNotEmpty)
               Container(
@@ -1080,33 +1080,48 @@ class _ItemsCard extends StatelessWidget {
     ]);
   }
 
-  /// Bill details in the same layout as the cart. Only what the server sent is shown: items total, delivery,
-  /// and (when the numbers do not add up to the total) the server's own difference as a discount or extra charge.
-  Widget _bill(GroceryOrder o) {
-    final sub = o.subtotal;
-    final fee = o.deliveryFee;
-    final rows = <BillRow>[
-      if (sub != null) BillRow('Item total', _rupees(sub)),
-      if (o.isTakeaway)
-        const BillRow('Delivery charges', 'Not applicable')
-      else if (fee != null)
-        BillRow('Delivery charges', fee == 0 ? 'FREE' : '+${_rupees(fee)}', kind: fee == 0 ? BillRowKind.free : BillRowKind.normal),
-    ];
-    if (sub != null) {
-      final diff = sub + (o.isTakeaway ? 0 : (fee ?? 0)) - o.total;
-      if (diff > 0.009) {
-        rows.add(BillRow('Discount', '-${_rupees(diff)}', kind: BillRowKind.discount));
-      } else if (diff < -0.009) {
-        rows.add(BillRow('Other charges', '+${_rupees(-diff)}'));
-      }
-    }
-    final unpaidCod = o.isCod && o.paymentStatus.toUpperCase() != 'PAID';
-    return BillDetailsSection(
-      rows: rows,
-      totalLabel: unpaidCod ? (o.isTakeaway ? 'Amount to pay on pickup' : 'Amount to pay on delivery') : 'Bill total',
-      totalValue: _rupees(o.total),
-    );
-  }
+  Widget _bill(GroceryOrder o) => BillDetailsSection(
+        rows: groceryBillRows(o),
+        totalLabel: groceryBillTotalLabel(o),
+        totalValue: _rupees(o.total),
+      );
+}
+
+/// The lines of an order's bill, in the same order as the cart: MRP, product discount, item total, delivery, coupon.
+/// They always add up to [GroceryOrder.total]. Only what the server recorded is shown; a difference it did not explain
+/// is still listed, so the customer never sees numbers that do not add up.
+@visibleForTesting
+List<BillRow> groceryBillRows(GroceryOrder o) {
+  final sub = o.subtotal;
+  final fee = o.isTakeaway ? 0.0 : (o.deliveryFee ?? 0.0);
+  // MRP is shown only when the item lines really are the whole item total and at least one was sold below its MRP.
+  final lineTotal = o.items.fold<double>(0, (s, i) => s + i.amount);
+  final mrpTotal = o.items.fold<double>(0, (s, i) => s + ((i.mrp ?? 0) > i.unitPrice ? i.mrp! * i.quantity : i.amount));
+  final saving = sub != null && (lineTotal - sub).abs() < 0.01 ? mrpTotal - sub : 0.0;
+  final unexplained = sub == null ? 0.0 : o.total - (sub + fee - o.couponDiscount);
+  return [
+    if (saving > 0.009) BillRow('MRP', _rupees(mrpTotal)),
+    if (saving > 0.009) BillRow('Product discount', '-${_rupees(saving)}', kind: BillRowKind.discount),
+    if (sub != null) BillRow('Item total', _rupees(sub)),
+    if (o.isTakeaway)
+      const BillRow('Delivery charges', 'Not applicable')
+    else if (o.deliveryFee != null)
+      BillRow('Delivery charges', fee == 0 ? 'FREE' : '+${_rupees(fee)}', kind: fee == 0 ? BillRowKind.free : BillRowKind.normal),
+    if (o.couponDiscount > 0)
+      BillRow(o.couponCode.isEmpty ? 'Coupon discount' : 'Coupon discount (${o.couponCode})', '-${_rupees(o.couponDiscount)}', kind: BillRowKind.discount),
+    if (unexplained < -0.009)
+      BillRow('Discount', '-${_rupees(-unexplained)}', kind: BillRowKind.discount)
+    else if (unexplained > 0.009)
+      BillRow('Other charges', '+${_rupees(unexplained)}'),
+  ];
+}
+
+/// "Total paid" once the money is in, what is still to be paid for cash orders, else "Bill total".
+@visibleForTesting
+String groceryBillTotalLabel(GroceryOrder o) {
+  if (o.paymentStatus.toUpperCase() == 'PAID') return 'Total paid';
+  if (o.isCod) return o.isTakeaway ? 'Amount to pay on pickup' : 'Amount to pay on delivery';
+  return 'Bill total';
 }
 
 class _InfoCard extends StatelessWidget {
@@ -1257,7 +1272,7 @@ class PreBookingCard extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(6)),
-                    child: const Text('PRE-BOOKED', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
+                    child: const Text('PRE-ORDER', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
                   ),
                 ]),
               ),
@@ -1311,7 +1326,7 @@ class PreBookingCard extends ConsumerWidget {
             Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Pre Booking', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                  const Text('Pre-order', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                   Text('#${b.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                 ]),
               ),
@@ -1372,10 +1387,10 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
   Future<void> _cancelBooking(PreBooking b) async {
     final reason = await _askCancelReason(
       context,
-      title: 'Cancel this Pre Booking?',
+      title: 'Cancel this pre-order?',
       note: b.isOnline ? 'Your online payment will be refunded to the original payment method.' : 'No payment has been taken.',
       keep: 'Keep booking',
-      confirm: 'Cancel Pre Booking',
+      confirm: 'Cancel pre-order',
     );
     if (reason == null || !mounted) return;
     setState(() => _cancelling = true);
@@ -1384,7 +1399,7 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
     setState(() => _cancelling = false);
     switch (r) {
       case Success():
-        AppToast.show(context, 'Pre Booking cancelled.', type: AppToastType.success);
+        AppToast.show(context, 'Pre-order cancelled.', type: AppToastType.success);
         ref.invalidate(myPreBookingsProvider);
       case Failure(:final error):
         AppToast.show(context, ErrorManager.present(error).body, type: AppToastType.error);
@@ -1412,8 +1427,8 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
 
   // Two Pre Booking steps, then the same five steps every order has.
   static final _lineInfo = <StageInfo>[
-    const StageInfo(OrderStage.confirmed, 'Pre Booking placed', 'Waiting for our team to approve it', Icons.event_note_outlined),
-    const StageInfo(OrderStage.confirmed, 'Pre Booking accepted', 'We will arrange your items for the day you chose', Icons.verified_outlined),
+    const StageInfo(OrderStage.confirmed, 'Pre-order placed', 'Waiting for our team to approve it', Icons.event_note_outlined),
+    const StageInfo(OrderStage.confirmed, 'Pre-order accepted', 'We will arrange your items for the day you chose', Icons.verified_outlined),
     ...kOrderStages,
   ];
 
@@ -1422,7 +1437,7 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
     ('BOOKED', 'Booking placed', 'Waiting for our team to review it', Icons.event_note_outlined),
     ('ACCEPTED', 'Booking accepted', 'We will arrange your items for the day you chose', Icons.verified_outlined),
     ('MOVED_TO_SLOT', 'Scheduled for delivery', 'Your delivery slot is locked in', Icons.schedule_outlined),
-    ('FULFILLED', 'Delivered', 'Your Pre Booking is now an order', Icons.home_outlined),
+    ('FULFILLED', 'Delivered', 'Your pre-order has been delivered', Icons.home_outlined),
   ];
 
   @override
@@ -1434,13 +1449,13 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
     return GroceryTheme(
       child: Scaffold(
         backgroundColor: _page,
-        appBar: _bar(context, 'Pre Booking #$orderNumber'),
+        appBar: _bar(context, 'Pre-order #$orderNumber'),
         body: found == null
             ? (async.isLoading
                 ? const LoadingState()
                 : async.hasError
                     ? ErrorState.from(async.error, onRetry: () => ref.invalidate(myPreBookingsProvider))
-                    : const EmptyState(icon: Icons.event_busy_outlined, title: 'Pre Booking not found', body: 'It may have been removed. Pull to refresh your bookings.'))
+                    : const EmptyState(icon: Icons.event_busy_outlined, title: 'Pre-order not found', body: 'It may have been removed. Pull to refresh your bookings.'))
             : Column(children: [
                 Expanded(
                   child: RefreshIndicator(
@@ -1463,7 +1478,7 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
                           onPressed: _cancelling ? null : () => linkedOrder != null ? _cancelLinked(linkedOrder) : _cancelBooking(found),
                           child: _cancelling
                               ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                              : Text(linkedOrder != null ? 'Cancel order' : 'Cancel Pre Booking'),
+                              : Text(linkedOrder != null ? 'Cancel order' : 'Cancel pre-order'),
                         ),
                       ),
                     ),
@@ -1490,7 +1505,7 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(20)),
-              child: const Text('Pre-booked', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _green)),
+              child: const Text('Pre-ordered', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _green)),
             ),
             if (b.paymentStatusLabel.isNotEmpty)
               Container(
@@ -1500,7 +1515,7 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
               ),
           ]),
           const SizedBox(height: 10),
-          Text('Pre Booking #${b.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.navy)),
+          Text('Pre-order #${b.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.navy)),
           if (slot.isNotEmpty) ...[
             const SizedBox(height: 6),
             _Meta('Delivery', slot),

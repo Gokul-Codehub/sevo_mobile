@@ -52,6 +52,19 @@ class FakeRepo implements AccountSettingsRepository {
   Future<Map<String, bool>> localPreferences() async => prefs;
   @override
   Future<Result<Map<String, bool>>> preferences({bool signedIn = false}) async => fail ? const Failure(NetworkError()) : Success(prefs);
+  final List<bool> offersOnForNewAllowCalls = [];
+  int syncPendingOffersCalls = 0;
+  @override
+  Future<void> offersOnForNewAllow({required bool signedIn}) async {
+    offersOnForNewAllowCalls.add(signedIn);
+    prefs = {...prefs, 'promotional_offers': true};
+  }
+
+  @override
+  Future<void> syncPendingOffers() async {
+    syncPendingOffersCalls++;
+  }
+
   @override
   Future<bool> setPreference(String field, bool value, {bool signedIn = false}) async {
     saved[field] = value;

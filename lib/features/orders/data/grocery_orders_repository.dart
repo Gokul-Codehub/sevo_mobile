@@ -295,7 +295,7 @@ double? _d(Object? v) => v == null ? null : double.tryParse(v.toString());
 DateTime? _t(Object? v) => v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
 
 class OrderLine {
-  const OrderLine({required this.title, required this.quantity, required this.unitPrice, required this.amount, this.image, this.pack = '', this.id, this.sellerId, this.productId, this.basketId});
+  const OrderLine({required this.title, required this.quantity, required this.unitPrice, required this.amount, this.image, this.pack = '', this.id, this.sellerId, this.productId, this.basketId, this.mrp});
 
   /// The order item's id (needed to return it) and the seller it came from.
   final int? id;
@@ -308,6 +308,9 @@ class OrderLine {
   final int quantity;
   final double unitPrice;
   final double amount;
+
+  /// The product's MRP for one unit when it was ordered; null when the server did not record one.
+  final double? mrp;
   final String? image;
   final String pack;
 
@@ -327,6 +330,7 @@ class OrderLine {
       quantity: qty,
       unitPrice: unit,
       amount: _d(raw['line_amount']) ?? unit * qty,
+      mrp: _d(raw['mrp_snapshot']),
       image: img.isEmpty ? null : img,
       pack: groceryPackLabel(raw['pack_size']?.toString(), raw['unit']?.toString()),
     );
@@ -374,6 +378,8 @@ class GroceryOrder {
     this.paymentStatus = '',
     this.subtotal,
     this.deliveryFee,
+    this.couponCode = '',
+    this.couponDiscount = 0,
     this.deliveryOtp,
     this.items = const [],
     this.events = const [],
@@ -394,6 +400,8 @@ class GroceryOrder {
   final String orderNumber;
   final OrderStage stage;
   final String statusLabel;
+
+  /// What the customer pays: items + delivery - coupon. The server's `total_amount` is the amount BEFORE the coupon.
   final double total;
   final DateTime? createdAt;
   final String sellerName;
@@ -404,6 +412,10 @@ class GroceryOrder {
   final String paymentStatus;
   final double? subtotal;
   final double? deliveryFee;
+
+  /// Coupon used on this order and how much it took off (0 = no coupon).
+  final String couponCode;
+  final double couponDiscount;
   final String? deliveryOtp;
   final List<OrderLine> items;
   final List<OrderEvent> events;
@@ -467,11 +479,16 @@ class GroceryOrder {
       );
     }
     final lines = raw['seller_lines'];
+    final beforeCoupon = _d(raw['total_amount']) ?? 0;
+    final coupon = (_d(raw['discount_amount']) ?? 0).clamp(0, beforeCoupon).toDouble();
     return GroceryOrder(
       orderNumber: number,
       stage: stageFromStatus(raw['status']?.toString()),
       statusLabel: (raw['status_label'] ?? '').toString(),
-      total: _d(raw['total_amount']) ?? 0,
+      // Rounded to the paisa, so 110.10 - 15.20 does not become 94.89999.
+      total: ((beforeCoupon - coupon) * 100).roundToDouble() / 100,
+      couponCode: (raw['coupon_code'] ?? '').toString(),
+      couponDiscount: coupon,
       createdAt: _t(raw['created_at']),
       sellerName: (raw['seller_name'] ?? '').toString(),
       warehouseName: (raw['warehouse_name'] ?? '').toString(),
@@ -1024,6 +1041,7 @@ class GroceryOrdersRepository {
     required PaymentLauncher launcher,
     void Function(PaymentPhase phase)? onPhase,
     Duration confirmTimeout = const Duration(minutes: 6),
+    Duration failureCheckTimeout = const Duration(seconds: 45),
     Duration pollInterval = const Duration(seconds: 5),
   }) async {
     // Orders created after this moment can only be the one being paid for now.
@@ -1061,13 +1079,13 @@ class GroceryOrdersRepository {
       // Any other gateway error can still end with money captured (UPI left "pending", bank timeout). Wait briefly and
       // look for an order before telling the customer it failed - and never invite a second payment while unsure.
       onPhase?.call(PaymentPhase.confirming);
-      final placed = await _waitForOrders(startedAt, timeout: const Duration(seconds: 45), interval: pollInterval);
+      final placed = await _waitForOrders(startedAt, timeout: failureCheckTimeout, interval: pollInterval);
       if (placed.isNotEmpty) {
         onPhase?.call(PaymentPhase.success);
         return Success(placed);
       }
       onPhase?.call(PaymentPhase.idle);
-      return Failure(ValidationError('${done.message ?? 'Payment was not completed.'} If money was deducted, your order will appear in My Bookings shortly - please check there before paying again.'));
+      return Failure(ValidationError('${plainGatewayReason(done.message)} If money was deducted, your order will appear in My Bookings shortly - please check there before paying again.'));
     }
     try {
       final response = await api.post('/orders/marketplace/checkout/verify-payment/', data: {

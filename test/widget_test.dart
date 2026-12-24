@@ -15,6 +15,6 @@ void main() {
 
     // Tear the app down and let its start-up timers run out, so none is left pending when the test ends.
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 10));
+    await tester.pump(const Duration(minutes: 2));
   });
 }

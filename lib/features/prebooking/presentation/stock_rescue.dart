@@ -89,7 +89,7 @@ Future<bool> offerPreBookForOutOfStock(BuildContext context, WidgetRef ref, {boo
         if (context.mounted) flyToPoint(context, target, imageUrl: i.imageUrl, title: i.title, onLand: () => preBookLanded.value++);
       });
     }
-    AppToast.show(context, 'Moved to Pre-book. Pick a delivery day to book them.', type: AppToastType.success);
+    AppToast.show(context, 'Moved to Pre-order. Pick a delivery day for them.', type: AppToastType.success);
     return true;
   }
   if (choice == 'remove') {
@@ -127,7 +127,7 @@ class _RescueSheet extends StatelessWidget {
           ]),
           const SizedBox(height: 10),
           Text(
-            partial ? 'Some items in your cart have less stock than you added. Pre-book the rest for a later delivery?' : '$names ${issues.length > 1 ? 'are' : 'is'} out of stock. Pre-book for a later delivery instead?',
+            partial ? 'Some items in your cart have less stock than you added. Pre-order the rest for a later delivery?' : '$names ${issues.length > 1 ? 'are' : 'is'} out of stock. Pre-order for a later delivery instead?',
             style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 12),
@@ -136,14 +136,14 @@ class _RescueSheet extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(children: [
                 Expanded(child: Text(i.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700))),
-                Text(i.available > 0 ? '${i.available} left • pre-book ${i.wanted - i.available}' : 'Pre-book ${i.wanted}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _green)),
+                Text(i.available > 0 ? '${i.available} left • pre-order ${i.wanted - i.available}' : 'Pre-order ${i.wanted}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _green)),
               ]),
             ),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: () => Navigator.of(context).pop('move'),
             style: FilledButton.styleFrom(backgroundColor: _green, minimumSize: const Size.fromHeight(50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-            child: const Text('Move to Pre-book', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            child: const Text('Move to Pre-order', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
           ),
           const SizedBox(height: 8),
           OutlinedButton(
@@ -157,3 +157,18 @@ class _RescueSheet extends StatelessWidget {
     );
   }
 }
+
+/// Lets a widget test show the out-of-stock sheet without the cart / catalog providers behind it.
+/// Each line is (title, how many the customer wants, how many are in stock; 0 = sold out).
+@visibleForTesting
+Widget stockRescueSheetForTest(List<({String title, int wanted, int available})> lines) => _RescueSheet(
+      issues: [for (var n = 0; n < lines.length; n++)
+        _Issue(
+          n + 1,
+          lines[n].title,
+          lines[n].wanted,
+          lines[n].available,
+          PreBookProduct(sellerProductId: n + 1, title: lines[n].title, variantLabel: '', packSize: '', unit: '', price: null, categoryName: ''),
+          null,
+        )],
+    );

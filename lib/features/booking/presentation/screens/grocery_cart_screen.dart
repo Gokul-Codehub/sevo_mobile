@@ -563,7 +563,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
             instant: instant,
             slotId: slot?.id,
             slotLabel: slot == null ? null : (slot.label.isNotEmpty ? slot.label : _slotTimeRangeLabel(slot)),
-            slotDate: _selectedSlotDate,
+            slotDate: slot == null ? null : _selectedSlotDate,
             slotStart: slot?.startTime,
             slotEnd: slot?.endTime,
             idempotencyKey: _orderKey!,
@@ -1573,7 +1573,13 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                       ],
                     ),
                   ),
-                  ListView.separated(
+                  // Removing a line closes the gap smoothly instead of the rest of the cart jumping up.
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    clipBehavior: Clip.none,
+                    child: ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
@@ -1993,6 +1999,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                     );
                     },
                   ),
+                  ),
                 ],
               ),
             ),
@@ -2384,6 +2391,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
         setState(() {
           _deliveryOption = _DeliveryOption.scheduled;
           _selectedSlot = null;
+          _selectedSlotDate = null;
           _takeawayConfirmed = false;
           _inlineSlotDate ??= dates.first;
         });
@@ -2631,6 +2639,11 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                       onTap: () => setState(() {
                         _inlineSlotDate = dates[i];
                         _deliveryOption = _DeliveryOption.scheduled;
+                        // A slot picked for another day must not stay selected (and be sent) while this day shows none.
+                        if (_selectedSlotDate != _formatDateForBooking(dates[i])) {
+                          _selectedSlot = null;
+                          _selectedSlotDate = null;
+                        }
                       }),
                     ),
                   ),

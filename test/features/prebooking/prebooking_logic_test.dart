@@ -28,6 +28,7 @@ PreBooking _b(String status, {String no = 'PBK1', String? order, String item = '
     });
 
 void main() {
+  _reconcileTests();
   group('parsing the server payloads', () {
     test('products are grouped, empty categories dropped, bad prices tolerated', () {
       final cats = PreBookCategory.parseList([
@@ -138,6 +139,44 @@ void main() {
       expect(PreBookingsView.select(all, active: true, query: 'guava').single.orderNumber, 'PBK4');
       expect(PreBookingsView.select(all, active: true, query: 'pbk1').single.orderNumber, 'PBK1');
       expect(PreBookingsView.select(all, active: true, query: 'zzz'), isEmpty);
+    });
+  });
+}
+
+void _reconcileTests() {
+  group('PreBookCartNotifier.reconcile', () {
+    PreBookCategory cat(List<PreBookProduct> p) => PreBookCategory(id: 1, name: 'Fruits', products: p);
+
+    test('drops a product the admin removed and keeps the rest with their quantities', () {
+      final n = PreBookCartNotifier()
+        ..setQuantity(_p(1), 2)
+        ..setQuantity(_p(2), 5);
+      final r = n.reconcile([cat([_p(2)])]);
+      expect(r.removed, ['Item 1']);
+      expect(r.message, 'Item 1 is no longer available to pre-order and left your basket.');
+      expect(n.quantityOf(1), 0);
+      expect(n.quantityOf(2), 5);
+    });
+
+    test('refreshes a changed price but keeps the quantity', () {
+      final n = PreBookCartNotifier()..setQuantity(_p(1, price: '50'), 3);
+      final r = n.reconcile([cat([_p(1, price: '65')])]);
+      expect(r.repriced, ['Item 1']);
+      expect(r.message, 'Updated price: Item 1.');
+      expect(n.state[1]!.product.price, Decimal.parse('65'));
+      expect(n.state[1]!.quantity, 3);
+    });
+
+    test('an empty list (feature off or request failed) changes nothing', () {
+      final n = PreBookCartNotifier()..setQuantity(_p(1), 2);
+      final r = n.reconcile(const []);
+      expect(r.changed, isFalse);
+      expect(n.quantityOf(1), 2);
+    });
+
+    test('nothing changed reports nothing', () {
+      final n = PreBookCartNotifier()..setQuantity(_p(1), 2);
+      expect(n.reconcile([cat([_p(1)])]).message, isNull);
     });
   });
 }

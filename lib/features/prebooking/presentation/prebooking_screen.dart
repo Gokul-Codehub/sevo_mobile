@@ -17,6 +17,7 @@ import 'prebookings_view.dart' show openMyPreBookings;
 import '../data/prebooking_models.dart';
 import '../data/prebooking_repository.dart';
 import '../domain/prebooking_cart.dart';
+import 'prebook_sync_notice.dart';
 
 const Color _green = Color(0xFF157038);
 const Color _page = Color(0xFFF6F8F6);
@@ -78,6 +79,7 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
 
   @override
   Widget build(BuildContext context) {
+    showPreBookSyncNotice(context, ref);
     final async = ref.watch(preBookProductsProvider);
     final count = ref.watch(preBookCartCountProvider);
     final total = ref.watch(preBookCartTotalProvider);
@@ -87,11 +89,11 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
         backgroundColor: Colors.white,
         elevation: 0,
         leading: BackButton(onPressed: context.goBack),
-        title: const Text('Pre Booking', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy, fontSize: 18)),
+        title: const Text('Pre-order', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy, fontSize: 18)),
         actions: [
           TextButton(
             onPressed: () => openMyPreBookings(context, ref),
-            child: const Text('My Pre-bookings', style: TextStyle(fontWeight: FontWeight.w800, color: _green)),
+            child: const Text('My pre-orders', style: TextStyle(fontWeight: FontWeight.w800, color: _green)),
           ),
         ],
       ),
@@ -102,8 +104,8 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
           if (cats.isEmpty) {
             return const EmptyState(
               icon: Icons.event_available_outlined,
-              title: 'Pre Booking is not open right now',
-              body: 'Please check back soon. Vegetables and fruits you can book ahead will show up here.',
+              title: 'Pre-order is not open right now',
+              body: 'Please check back soon. Vegetables and fruits you can order ahead will show up here.',
             );
           }
           _seed(cats);
