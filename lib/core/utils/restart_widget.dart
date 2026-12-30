@@ -13,11 +13,11 @@ import 'package:flutter/material.dart';
 /// literal — everything remounts from `main.dart`'s `ProviderScope` down,
 /// exactly like a cold start, the next time it's needed elsewhere too.
 ///
-/// How it works: giving a subtree a new `Key` tells Flutter to discard the
-/// old Element/State tree and build a brand new one — there is no built-in
-/// "restart" API in Flutter/Riverpod, so changing the key on the widget
-/// wrapping [ProviderScope] is the standard, dependency-free way to get
-/// one. See `main.dart` for where this wraps `ProviderScope`.
+/// How it works: the old app is taken off the screen completely for one frame, and only then is a new one built.
+/// The two steps matter. Swapping old for new in a single frame let the new app pick up the old one's navigator
+/// (`rootNavigatorKey` / `shellNavigatorKey` are app-wide GlobalKeys): the old bottom bar was still leaving while the
+/// new one came in, both with the same GlobalKeys, and the app broke right after "Log Out" (2026-12-30).
+/// See `main.dart` for where this wraps `ProviderScope`.
 class RestartWidget extends StatefulWidget {
   const RestartWidget({super.key, required this.child});
 
@@ -45,14 +45,25 @@ class RestartWidget extends StatefulWidget {
 class _RestartWidgetState extends State<RestartWidget> {
   Key _key = UniqueKey();
 
+  /// True for the one frame in which the old app is gone and the new one is not there yet.
+  bool _clearing = false;
+
   void _restart() {
-    setState(() {
-      _key = UniqueKey();
+    if (_clearing) return; // already restarting (for example a logout and an ended session at the same moment)
+    setState(() => _clearing = true);
+    // Runs after the frame that removed the old app: its pages, providers and GlobalKeys are released by then.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _key = UniqueKey();
+        _clearing = false;
+      });
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_clearing) return const ColoredBox(color: Colors.white, child: SizedBox.expand());
     return KeyedSubtree(
       key: _key,
       child: widget.child,

@@ -49,9 +49,13 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   Timer? _timer;
   StreamSubscription<String>? _autofillSub;
 
+  /// Kept from the start: `ref` can no longer be used once the page is closing (dispose).
+  late final OtpAutofill _autofill;
+
   @override
   void initState() {
     super.initState();
+    _autofill = ref.read(otpAutofillProvider);
     _startCountdown();
     // Open the keyboard once the page has finished sliding in. `autofocus` alone often loses to the page transition
     // (the previous screen had just dropped its focus), so the keyboard never appeared.
@@ -80,7 +84,7 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
     _autofillSub?.cancel();
     _autofillSub = null;
     if (!_isSmsChannel || widget.signup) return;
-    _autofillSub = ref.read(otpAutofillProvider).listen().listen((code) {
+    _autofillSub = _autofill.listen().listen((code) {
       if (!mounted || _isLoading || code.length != 6) return;
       _fillCode(code);
     });
@@ -131,7 +135,7 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   void dispose() {
     _timer?.cancel();
     _autofillSub?.cancel();
-    ref.read(otpAutofillProvider).stop();
+    _autofill.stop();
     _code.dispose();
     _codeFocus.dispose();
     super.dispose();
