@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../widgets/book_again_actions.dart';
 import '../../../../core/refresh/refresh_runner.dart';
+import '../../../../core/services/customer_live_updates.dart' show LivePollPace;
 import '../../../auth/domain/auth_return.dart';
 import '../../../../shared/widgets/login_required_view.dart';
 import 'package:flutter/material.dart';
@@ -16,12 +17,11 @@ import '../../../auth/domain/auth_notifier.dart';
 import '../../domain/booking_models.dart';
 import '../../domain/booking_providers.dart';
 import '../../domain/mason_rules.dart' show bookingAmountLabel;
-import '../../domain/booking_status.dart' show bookingStatusLabel, isBookingFinished;
 import '../../../orders/data/grocery_orders_repository.dart';
 import '../../../orders/presentation/grocery_orders_screens.dart' show OrderCard, PreBookingCard;
+import '../../../orders/presentation/payment_badge.dart';
 import 'booking_detail_screen.dart' show bookingItemImageProvider;
 import '../../../../shared/utils/date_utils.dart';
-import '../../../../shared/widgets/motion.dart';
 import '../../../prebooking/data/prebooking_models.dart';
 import '../../../prebooking/data/prebooking_repository.dart';
 import '../../../prebooking/presentation/prebookings_view.dart';
@@ -46,6 +46,7 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
   Timer? _poll;
+  final _pace = LivePollPace();
   bool _inForeground = true;
 
   @override
@@ -61,7 +62,7 @@ class _MyBookingsScreenState extends ConsumerState<MyBookingsScreen>
     // Finished, cancelled and closed ones never move again, so a customer with only past orders costs no polling.
     // 8 s (was 30 s): a status the vendor changes shows up within a few seconds.
     _poll = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (!mounted || !_inForeground) return;
+      if (!mounted || !_inForeground || !_pace.due()) return;
       final bookings = ref.read(myBookingsProvider(null));
       final bookingsLive = bookings.valueOrNull?.any((b) => !isBookingFinished(b.status)) ?? true;
       if (bookingsLive && !bookings.isLoading) ref.invalidate(myBookingsProvider(null));
@@ -736,25 +737,25 @@ class _BookingCard extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Header: Request ID, flow tag & status chip
+                // Header: Request ID, flow tag, payment tag & status chip
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Flexible(
-                            child: Text(
-                              booking.requestId,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
-                                color: AppColors.navy,
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                          Text(
+                            booking.requestId,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              color: AppColors.navy,
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 7, vertical: 2),
@@ -765,13 +766,14 @@ class _BookingCard extends ConsumerWidget {
                             child: Text(
                               booking.isGroceryBooking ? 'GROCERY' : 'SERVICE',
                               style: const TextStyle(
-                                fontSize: 9,
+                                fontSize: 10,
                                 fontWeight: FontWeight.w800,
                                 color: grey,
                                 letterSpacing: 0.3,
                               ),
                             ),
                           ),
+                          PaymentBadge(bookingPaymentState(booking)),
                         ],
                       ),
                     ),

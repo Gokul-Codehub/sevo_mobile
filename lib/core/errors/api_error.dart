@@ -68,7 +68,7 @@ final class ServerError extends ApiError {
 
 /// Network timeout or no internet connection.
 final class NetworkError extends ApiError {
-  const NetworkError([super.message = "We couldn't reach SEVO. Please check your internet connection and try again."]);
+  const NetworkError([super.message = "We couldn't reach SEVONIQ. Please check your internet connection and try again."]);
 }
 
 /// Response was received but could not be parsed.

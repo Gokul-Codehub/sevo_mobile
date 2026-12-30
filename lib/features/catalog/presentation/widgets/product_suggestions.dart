@@ -53,7 +53,7 @@ final productSuggestionsProvider =
       walk(tree, null);
       final parent = parentOf[cid];
       if (parent == null) return const [];
-      return load(repo.getProducts(categoryId: parent, pageSize: 12));
+      return await load(repo.getProducts(categoryId: parent, pageSize: 12));
     } catch (_) {
       return const [];
     }

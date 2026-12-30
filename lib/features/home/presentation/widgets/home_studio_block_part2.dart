@@ -375,7 +375,7 @@ class _BestsellerTileCard extends ConsumerWidget {
                               child: Text(
                                 total == 1 ? '1 item' : '$total items',
                                 style: const TextStyle(
-                                  fontSize: 9.5,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.swatch6B7280,
                                 ),
@@ -552,7 +552,7 @@ class _ServiceCategoryGrid extends ConsumerWidget {
                                           Text(c.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, height: 1.15, color: AppColors.swatch1A1A1A)),
                                         if (countText(c) != null)
-                                          Text(countText(c)!, style: const TextStyle(fontSize: 9.5, color: AppColors.textHint)),
+                                          Text(countText(c)!, style: const TextStyle(fontSize: 10, color: AppColors.textHint)),
                                       ],
                                     ),
                                   ),

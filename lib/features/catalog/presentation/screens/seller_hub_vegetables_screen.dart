@@ -8,7 +8,6 @@ import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../../shared/widgets/listing_skeleton.dart';
 import '../../../../shared/widgets/slow_load_gate.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../booking/domain/booking_models.dart';
 import '../../../booking/domain/cart_notifier.dart';
 import '../../data/marketplace_catalog_repository.dart';

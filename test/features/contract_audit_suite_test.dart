@@ -17,8 +17,6 @@ import 'package:calservices_customer/features/booking/domain/booking_models.dart
 import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
 import 'package:calservices_customer/features/catalog/data/catalog_repository.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
-import 'package:calservices_customer/features/catalog/domain/catalog_providers.dart';
-import 'package:calservices_customer/features/catalog/presentation/screens/category_detail_screen.dart';
 import 'package:calservices_customer/features/catalog/presentation/widgets/service_card.dart';
 import 'package:calservices_customer/routing/app_router.dart';
 

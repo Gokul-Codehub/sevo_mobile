@@ -9,7 +9,6 @@ import '../../../../shared/widgets/cart_pill_bar.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../../shared/widgets/listing_skeleton.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../shared/widgets/slow_load_gate.dart';
 import '../../../booking/domain/booking_models.dart';
 import '../../../booking/domain/cart_notifier.dart';

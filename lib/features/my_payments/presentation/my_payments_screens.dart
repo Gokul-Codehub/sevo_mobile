@@ -269,7 +269,7 @@ class RefundCard extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [for (final s in _steps) Text(s, style: const TextStyle(fontSize: 9.5, color: Colors.black54))],
+            children: [for (final s in _steps) Text(s, style: const TextStyle(fontSize: 10, color: Colors.black54))],
           ),
           const SizedBox(height: 10),
           Text(refund.statusLabel, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),

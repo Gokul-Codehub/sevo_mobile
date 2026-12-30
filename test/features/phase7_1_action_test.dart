@@ -23,28 +23,6 @@ void main() {
     categoryName: 'Farm-Fresh Vegetables & Groceries',
   );
 
-  final amla = ServiceItem(
-    id: 800000244,
-    title: 'Amlaa (Nellikaai)',
-    slug: 'veg-amla',
-    price: Decimal.fromInt(64),
-    durationMinutes: 8,
-    categoryId: 18,
-    categorySlug: 'vegetables_groceries',
-    categoryName: 'Farm-Fresh Vegetables & Groceries',
-  );
-
-  final acService = ServiceItem(
-    id: 101,
-    title: '2-in-1 Combo AC Power Jet Service',
-    slug: '2-in-1-combo-ac-power-jet-service',
-    price: Decimal.fromInt(499),
-    durationMinutes: 60,
-    categoryId: 15,
-    categorySlug: 'ac_appliance',
-    categoryName: 'AC & Appliance',
-  );
-
   // ──────────────────────────────────────────────────────────────────────────
   // 1. FARM-FRESH ADD & STEPPER TAP TEST (AUTHENTICATED)
   // ──────────────────────────────────────────────────────────────────────────

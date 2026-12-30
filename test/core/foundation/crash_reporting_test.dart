@@ -1,4 +1,3 @@
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:calservices_customer/core/foundation/crash_reporting.dart';
 import 'package:flutter/foundation.dart';

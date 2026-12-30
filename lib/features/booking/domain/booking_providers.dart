@@ -184,17 +184,17 @@ class BookingActionController extends Notifier<AsyncValue<Booking?>> {
       return (error: 'Please select a service address', booking: null);
     }
 
-    state = const AsyncValue.loading();
-
-    String? validPhone = contactPhone;
-    if (validPhone == null || validPhone.isEmpty || validPhone.contains('@')) {
-      final userPhone = currentUser?.phone;
-      if (userPhone != null && userPhone.isNotEmpty && !userPhone.contains('@')) {
-        validPhone = userPhone;
-      } else {
-        validPhone = '9876543210';
-      }
+    // The technician or driver calls this number, so a booking never goes out without a real one. The screens ask for
+    // it first (ensureMobileNumber); this is the last line of defence. (A made-up number used to be sent instead.)
+    final validPhone = [contactPhone, if (currentUser?.hasMobileNumber ?? false) currentUser!.phone]
+        .whereType<String>()
+        .where((p) => p.replaceAll(RegExp(r'\D'), '').length >= 10 && !p.contains('@'))
+        .firstOrNull;
+    if (validPhone == null) {
+      return (error: 'Please add your mobile number so we can reach you.', booking: null);
     }
+
+    state = const AsyncValue.loading();
 
     final result = await _repo.createBooking(
       items: items,

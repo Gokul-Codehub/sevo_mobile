@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:calservices_customer/core/utils/image_url_helper.dart';
 import 'package:calservices_customer/features/auth/domain/auth_models.dart';
 import 'package:calservices_customer/features/auth/domain/auth_notifier.dart';
-import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
 import 'package:calservices_customer/shared/widgets/app_remote_image.dart';
 

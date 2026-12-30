@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
+import '../../../auth/presentation/widgets/ask_mobile_number.dart';
 import '../../../../core/errors/api_error.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/app_toast.dart';
@@ -131,11 +132,8 @@ class _AcInspectionScreenState extends ConsumerState<AcInspectionScreen> {
       symptom: notes.isEmpty ? '${widget.category.label} Inspection & Diagnostic requested' : notes,
       notes: notes.isEmpty ? null : notes,
     );
-    final phone = user.hasMobileNumber ? user.phone : '';
-    if (phone.isEmpty) {
-      AppToast.show(context, 'Please add your mobile number in Profile first.', type: AppToastType.error);
-      return;
-    }
+    final phone = await ensureMobileNumber(context, ref);
+    if (phone == null || !mounted) return;
     setState(() => _submitting = true);
     final date = DateFormat('yyyy-MM-dd').format(ref.read(selectedBookingDateProvider));
     final result = await ref.read(acInspectionRepositoryProvider).book(

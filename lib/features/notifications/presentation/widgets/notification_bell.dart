@@ -68,7 +68,7 @@ class NotificationBell extends ConsumerWidget {
                   child: Text(
                     unread > 99 ? '99+' : '$unread',
                     style: const TextStyle(
-                      fontSize: 9.5,
+                      fontSize: 10,
                       height: 1.1,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,

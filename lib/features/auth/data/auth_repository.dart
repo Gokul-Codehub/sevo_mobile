@@ -269,20 +269,20 @@ class AuthRepository {
   /// so it's safe to leave unset here; it only matters if something in the
   /// admin/CRM side filters customers by that flag.
   Future<Result<UserProfile>> updateProfile({
-    required String name,
+    String? name, // null = keep the name as it is
     String? email,
     String? phone,
   }) async {
     try {
-      final parts = name.trim().split(RegExp(r'\s+'));
+      final parts = (name ?? '').trim().split(RegExp(r'\s+'));
       final firstName = parts.isNotEmpty ? parts.first : '';
       final lastName = parts.length > 1 ? parts.sublist(1).join(' ') : '';
 
       final response = await api.patch(
         '/auth/customer/profile/update/',
         data: {
-          'first_name': firstName,
-          'last_name': lastName,
+          if (name != null) 'first_name': firstName,
+          if (name != null) 'last_name': lastName,
           if (email != null && email.isNotEmpty) 'email': email,
           if (phone != null && phone.isNotEmpty) 'phone': phone,
         },

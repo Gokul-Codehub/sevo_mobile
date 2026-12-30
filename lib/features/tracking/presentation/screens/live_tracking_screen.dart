@@ -13,7 +13,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../booking/domain/booking_models.dart';
-import '../../../booking/domain/booking_status.dart';
 import '../../../booking/domain/booking_providers.dart';
 import '../../data/routing_service.dart';
 import '../../data/tracking_service.dart';
@@ -23,7 +22,6 @@ import '../widgets/tracking_markers.dart';
 import '../widgets/rider_glide.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/navigation/safe_back.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../shared/maps/sevo_map_style.dart';
 import '../../../../shared/utils/app_toast.dart';
 import '../../../../core/utils/app_logger.dart';
@@ -399,7 +397,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
               icon: const Icon(Icons.share_rounded, color: AppColors.navy, size: 20),
               onPressed: () {
                 final id = (widget.booking?.trackingIdentifier ?? '').isNotEmpty ? widget.booking!.trackingIdentifier! : widget.identifier;
-                Share.share(trackingShareText(id), subject: 'Track my SevoNiq booking');
+                Share.share(trackingShareText(id), subject: 'Track my SEVONIQ booking');
               },
             ),
           Container(
@@ -1180,7 +1178,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          onPressed: () => _showCancelDialog(context, ref, actionBooking!),
+                          onPressed: () => _showCancelDialog(context, ref, actionBooking),
                           icon: const Icon(Icons.cancel_outlined),
                           label: const Text('Cancel Booking'),
                         ),

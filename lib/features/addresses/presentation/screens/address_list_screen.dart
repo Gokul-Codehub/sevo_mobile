@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../auth/domain/auth_notifier.dart';
 import '../../domain/address_models.dart';
 import '../../domain/address_notifier.dart';

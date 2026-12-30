@@ -208,13 +208,6 @@ class AppRemoteImage extends StatelessWidget {
     return imageContent;
   }
 
-  /// Static (non-animating) skeleton block, for images that failed to load.
-  Widget _buildSkeleton() => Container(
-        width: width,
-        height: height,
-        color: AppColors.shimmerBase,
-      );
-
   Widget _buildPlaceholder() {
     if (fallbackWidget != null) return fallbackWidget!;
 

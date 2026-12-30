@@ -125,15 +125,15 @@ class NotificationService {
       // uses its own low-key fallback channel and the notification never pops up at the top of the screen.
       await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
         'sevo_default',
-        'SevoNiq notifications',
-        description: 'Offers, news and updates from SevoNiq',
+        'SEVONIQ notifications',
+        description: 'Offers, news and updates from SEVONIQ',
         importance: Importance.high,
       ));
       // Channel named by the server's app-update pushes (FCM falls back to a default channel without it).
       await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
         'sevo_updates',
         'App updates',
-        description: 'Reminders when a new version of SevoNiq is available',
+        description: 'Reminders when a new version of SEVONIQ is available',
         importance: Importance.defaultImportance,
       ));
       // One channel per kind of notification (matches the channel ids the server sends), so each can be muted alone.
@@ -502,7 +502,7 @@ class NotificationService {
         NotificationDetails(
           android: AndroidNotificationDetails(
             offer.isNotice ? 'sevo_default' : offersChannelId,
-            offer.isNotice ? 'SevoNiq notifications' : 'Offers and deals',
+            offer.isNotice ? 'SEVONIQ notifications' : 'Offers and deals',
             importance: Importance.high,
             priority: Priority.high,
             onlyAlertOnce: again,

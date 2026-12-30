@@ -591,7 +591,7 @@ class _PromoBanner {
 // same flow-accent rule applied across catalog, checkout & bookings.
 const _promoBanners = <_PromoBanner>[
   _PromoBanner(
-    eyebrow: 'Reliable. Fast. SevoNiq.',
+    eyebrow: 'Reliable. Fast. SEVONIQ.',
     title: 'Quality services\nat your doorstep',
     ctaLabel: 'Book Now',
     routeKeywords: ['appliance', 'ac'],

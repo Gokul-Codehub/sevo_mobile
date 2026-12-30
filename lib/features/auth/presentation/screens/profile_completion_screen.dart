@@ -83,7 +83,7 @@ class _ProfileCompletionScreenState
     if (error != null) {
       AppToast.show(context, error, type: AppToastType.error);
     } else {
-      AppToast.show(context, 'All set! Welcome to SEVO.', type: AppToastType.success);
+      AppToast.show(context, 'All set! Welcome to SEVONIQ.', type: AppToastType.success);
 
       final pendingAction = ref.read(pendingActionProvider);
       if (pendingAction != null) {

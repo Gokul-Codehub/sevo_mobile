@@ -6,7 +6,7 @@
 abstract final class FriendlyMessage {
   FriendlyMessage._();
 
-  static const String offline = "We couldn't reach SEVO. Please check your internet connection and try again.";
+  static const String offline = "We couldn't reach SEVONIQ. Please check your internet connection and try again.";
   static const String server = 'Something went wrong on our side. Please try again in a moment.';
   static const String generic = "We couldn't complete that. Please try again.";
   static const String unavailable = "This isn't available right now. Please try again a little later.";

@@ -1,3 +1,4 @@
+import '../../../auth/presentation/widgets/ask_mobile_number.dart';
 import '../../../prebooking/presentation/prebook_cart_banner.dart';
 import '../../../prebooking/presentation/stock_rescue.dart';
 import '../../../prebooking/presentation/more_than_stock.dart';
@@ -6,7 +7,6 @@ import '../../../orders/presentation/buy_it_again_strip.dart';
 import '../../../auth/domain/auth_return.dart';
 import 'dart:math' as math;
 import 'package:decimal/decimal.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -348,7 +348,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
       case Success(:final data):
         if (!data.available) {
           revert();
-          AppToast.show(context, 'Take Away needs all your items to come from one SevoNiq warehouse. Please choose delivery.', type: AppToastType.error);
+          AppToast.show(context, 'Take Away needs all your items to come from one SEVONIQ warehouse. Please choose delivery.', type: AppToastType.error);
           return;
         }
         setState(() {
@@ -363,13 +363,13 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
 
   String _takeawayAddressText() {
     final p = _pickup;
-    final name = (p?.name ?? '').isEmpty ? 'SevoNiq warehouse' : p!.name;
+    final name = (p?.name ?? '').isEmpty ? 'SEVONIQ warehouse' : p!.name;
     return 'Take Away - collect from $name${(p?.address ?? '').isEmpty ? '' : ', ${p!.address}'}';
   }
 
   Widget _buildTakeawayCard() {
     final p = _pickup;
-    final name = (p?.name ?? '').isEmpty ? 'SevoNiq warehouse' : p!.name;
+    final name = (p?.name ?? '').isEmpty ? 'SEVONIQ warehouse' : p!.name;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -488,11 +488,9 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
       AppToast.show(context, 'Please choose a delivery address first.', type: AppToastType.error);
       return;
     }
+    if (await ensureMobileNumber(context, ref) == null || !context.mounted) return;
     final user = ref.read(currentUserProvider);
-    if (user == null || !user.hasMobileNumber) {
-      AppToast.show(context, 'Please add your mobile number in Profile so the delivery partner can reach you.', type: AppToastType.error);
-      return;
-    }
+    if (user == null) return;
     // Out-of-stock items that can be pre-booked must be sorted out (move / remove) before paying.
     if (!takeaway && !await offerPreBookForOutOfStock(context, ref, force: true)) {
       if (context.mounted) AppToast.show(context, 'Please move or remove the out-of-stock items to continue.', type: AppToastType.error);
@@ -1372,8 +1370,8 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
               child: OutlinedButton.icon(
                 onPressed: () {
                   Share.share(
-                    'Check out my CalServices fresh grocery cart with ${cartSummary.itemCount} items worth ₹${cartSummary.total}!',
-                    subject: 'My CalServices Grocery Cart',
+                    'Check out my SEVONIQ fresh grocery cart with ${cartSummary.itemCount} items worth ₹${cartSummary.total}!',
+                    subject: 'My SEVONIQ Grocery Cart',
                   );
                 },
                 style: OutlinedButton.styleFrom(
@@ -2224,7 +2222,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                           const Text(
                             'TOTAL AMOUNT',
                             style: TextStyle(
-                              fontSize: 8.5,
+                              fontSize: 10,
                               fontWeight: FontWeight.w900,
                               color: Colors.white70,
                               letterSpacing: 0.8,
@@ -2485,7 +2483,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 9.5,
+                      fontSize: 10,
                       height: 1.25,
                       fontWeight: FontWeight.w600,
                       color: selected ? Colors.white.withValues(alpha: 0.88) : AppColors.textSecondary,

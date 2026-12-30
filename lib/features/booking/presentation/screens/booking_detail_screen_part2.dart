@@ -262,7 +262,7 @@ class _TimelineTracker extends StatelessWidget {
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 220),
               style: TextStyle(
-                fontSize: 9.5,
+                fontSize: 10,
                 fontWeight: (isCompleted || isCurrent)
                     ? FontWeight.bold
                     : FontWeight.normal,

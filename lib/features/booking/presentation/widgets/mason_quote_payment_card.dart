@@ -176,7 +176,7 @@ class _Figure extends StatelessWidget {
           children: [
             Text(label.toUpperCase(),
                 maxLines: 2,
-                style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF64748B))),
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF64748B))),
             const SizedBox(height: 3),
             Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color)),
           ],

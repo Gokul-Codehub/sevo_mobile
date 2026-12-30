@@ -363,7 +363,7 @@ class _SlotTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 9.5, fontWeight: FontWeight.w800, color: AppColors.error),
+                              fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.error),
                         ),
                       ),
                     ],

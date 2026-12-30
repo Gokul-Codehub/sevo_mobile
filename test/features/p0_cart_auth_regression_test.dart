@@ -5,7 +5,6 @@ import 'package:calservices_customer/features/auth/data/auth_repository.dart';
 import 'package:calservices_customer/features/auth/domain/auth_notifier.dart';
 import 'package:calservices_customer/features/booking/domain/booking_models.dart';
 import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
-import 'package:calservices_customer/features/catalog/data/catalog_repository.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
 import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';

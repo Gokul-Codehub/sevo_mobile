@@ -1,9 +1,7 @@
-import 'package:calservices_customer/features/auth/domain/auth_models.dart';
 import 'package:calservices_customer/features/auth/domain/auth_notifier.dart';
 import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
 import 'package:calservices_customer/features/catalog/presentation/widgets/service_card.dart';
-import 'package:calservices_customer/shared/theme/app_colors.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,20 +45,6 @@ void main() {
           builder: (context, state) => const Scaffold(body: Text('Cart Screen')),
         ),
       ],
-    );
-  }
-
-  Widget createWidgetUnderTest({
-    required Widget child,
-    List<Override> overrides = const [],
-  }) {
-    final router = createTestRouter(child: child);
-    return ProviderScope(
-      overrides: overrides,
-      child: MaterialApp.router(
-        theme: ThemeData(primaryColor: AppColors.primary),
-        routerConfig: router,
-      ),
     );
   }
 

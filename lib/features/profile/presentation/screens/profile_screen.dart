@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import '../../../../core/utils/restart_widget.dart';
 import '../../../auth/domain/auth_return.dart';
+import '../../../../core/foundation/foundation_controller.dart' show remoteConfigProvider;
+import '../../../support/domain/policy_texts.dart';
 import '../../../../core/l10n/locale_controller.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../core/storage/app_cache.dart';
@@ -451,7 +455,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Welcome to SevoNiq',
+            'Welcome to SEVONIQ',
             style: TextStyle(
                 fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.navy),
           ),
@@ -588,7 +592,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy),
         ),
         content: const Text(
-          'Are you sure you want to sign out of SevoNiq?',
+          'Are you sure you want to sign out of SEVONIQ?',
           style: TextStyle(fontSize: 12),
         ),
         actions: [
@@ -635,7 +639,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ],
         ),
         content: const Text(
-          'Every service performed by SevoNiq professionals comes with our 30-Day Service Assurance Guarantee.\n\nIf the same issue recurs within 30 days of completion, we will send a technician for a complimentary inspection and rework at no extra service charge.',
+          PolicyTexts.guarantee,
           style: TextStyle(fontSize: 12, height: 1.4),
         ),
         actions: [
@@ -654,79 +658,41 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  void _showTermsDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
-        title: const Text(
-          'Terms of Service',
-          style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy),
-        ),
-        content: const SingleChildScrollView(
-          child: Text(
-            '1. Acceptance of Terms: By booking services through SevoNiq, you agree to abide by our service standards and cancellation rules.\n\n2. Pricing & Payments: All prices shown include applicable taxes and service fees. An advance deposit of 20% is required to secure your booking.\n\n3. Rescheduling & Cancellation: You may reschedule or cancel your booking without penalty up to 2 hours prior to the scheduled slot.\n\n4. Verified Professionals: All technicians are vetted and background-verified.',
-            style: TextStyle(fontSize: 11.5, height: 1.4),
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.navy,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
-            ),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
+  void _showTermsDialog(BuildContext context) =>
+      _showPolicyDialog(context, title: 'Terms of Service', text: PolicyTexts.terms, setting: 'terms_url', fallbackUrl: Env.termsUrl);
 
-  void _showPrivacyDialog(BuildContext context) {
+  void _showPrivacyDialog(BuildContext context) =>
+      _showPolicyDialog(context, title: 'Privacy Policy', text: PolicyTexts.privacy, setting: 'privacy_url', fallbackUrl: Env.privacyPolicyUrl);
+
+  /// The short version in the app, with a button to the full text on the website. The admin can change where that button
+  /// goes (Remote settings: terms_url, privacy_url) without an app update.
+  void _showPolicyDialog(BuildContext context, {required String title, required String text, required String setting, required String fallbackUrl}) {
+    final config = ProviderScope.containerOf(context, listen: false).read(remoteConfigProvider);
+    final custom = config.stringSetting(setting, fallback: '').trim();
+    final url = custom.startsWith('https://') ? custom : fallbackUrl;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
-        title: const Text(
-          'Privacy Policy',
-          style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy),
-        ),
-        content: const SingleChildScrollView(
-          child: Text(
-            'SevoNiq is committed to protecting your personal data.\n\n1. Data Collection: We collect your phone number, name, email, and service addresses solely for booking fulfillment and technician dispatch.\n\n2. Encryption: All communications are encrypted using TLS 1.3. Sensitive tokens are stored securely in Android Keystore / EncryptedSharedPreferences.\n\n3. Payment Security: Payment details are handled exclusively by RBI-authorized payment aggregator Razorpay and never stored on our servers.\n\n4. Your Rights: You have the right to access, rectify, or request permanent deletion of your account and personal data at any time.',
-            style: TextStyle(fontSize: 11.5, height: 1.4),
-          ),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+        content: SingleChildScrollView(child: Text(text, style: const TextStyle(fontSize: 12.5, height: 1.45))),
         actions: [
           TextButton.icon(
             onPressed: () {
               Navigator.pop(ctx);
-              launchUrl(
-                Uri.parse(Env.privacyPolicyUrl),
-                mode: LaunchMode.externalApplication,
-              );
+              // Not externalApplication: this app opens sevo.co.in links itself, so the page would come straight back here.
+              unawaited(launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView));
             },
             style: TextButton.styleFrom(foregroundColor: AppColors.navy),
             icon: const Icon(Icons.open_in_new_rounded, size: 14),
-            label: const Text('Open Online (Web)'),
+            label: const Text('Read full text'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.navy,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
             ),
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),

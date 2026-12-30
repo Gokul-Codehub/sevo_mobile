@@ -6,7 +6,6 @@ import '../../../../routing/app_router.dart';
 import '../../../../shared/layout/responsive.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../core/network/api_client.dart';
 import '../../domain/catalog_models.dart';
 import '../../data/marketplace_catalog_repository.dart';

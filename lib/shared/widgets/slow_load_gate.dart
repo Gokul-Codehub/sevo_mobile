@@ -81,7 +81,7 @@ class _SlowLoadGateState extends State<SlowLoadGate> {
 
   Widget _branded() {
     final loader = BrandedLoader(
-      tagline: _stillTrying ? 'Still trying to reach SevoNiq…\nPlease check your connection.' : widget.tagline ?? BrandedLoader.defaultTagline,
+      tagline: _stillTrying ? 'Still trying to reach SEVONIQ…\nPlease check your connection.' : widget.tagline ?? BrandedLoader.defaultTagline,
     );
     if (!_stillTrying || widget.onRetry == null) return loader;
     return Column(

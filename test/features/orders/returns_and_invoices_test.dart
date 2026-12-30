@@ -5,6 +5,7 @@ import 'package:calservices_customer/core/errors/api_error.dart';
 import 'package:calservices_customer/core/network/api_client.dart';
 import 'package:calservices_customer/features/orders/data/grocery_orders_repository.dart';
 import 'package:calservices_customer/features/orders/data/order_returns_repository.dart';
+import 'package:calservices_customer/features/orders/data/return_photos.dart';
 import 'package:calservices_customer/features/orders/presentation/order_invoices_card.dart';
 import 'package:calservices_customer/features/orders/presentation/order_returns.dart';
 import 'package:calservices_customer/shared/theme/app_theme.dart';
@@ -13,8 +14,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
-GroceryOrder deliveredOrder({bool canReturn = true, List<Map<String, Object?>>? lines}) => GroceryOrder.tryParse({
+GroceryOrder deliveredOrder({bool canReturn = true, List<Map<String, Object?>>? lines, bool? options}) => GroceryOrder.tryParse({
+      if (options != null) 'return_options': {'replacement': options, 'claims': options},
       'order_number': 'MKT00164',
       'status': 'DELIVERED',
       'total_amount': '129.00',
@@ -47,8 +50,10 @@ class _Returns extends OrderReturnsRepository {
   _Returns({this.existing = const []}) : super(api: ApiClient.withDio(Dio()));
   final List<ReturnRequest> existing;
   final created = <({List<ReturnLine> lines, ReturnReason reason, String notes, int? sellerLineId})>[];
+  final extras = <({ReturnResolution resolution, bool claim, List<String> photos})>[];
   @override
-  Future<Result<ReturnRequest>> create(String orderNumber, {required List<ReturnLine> lines, required ReturnReason reason, String notes = '', int? sellerLineId}) async {
+  Future<Result<ReturnRequest>> create(String orderNumber, {required List<ReturnLine> lines, required ReturnReason reason, String notes = '', int? sellerLineId, ReturnResolution resolution = ReturnResolution.refund, bool claim = false, List<String> photos = const []}) async {
+    extras.add((resolution: resolution, claim: claim, photos: photos));
     created.add((lines: lines, reason: reason, notes: notes, sellerLineId: sellerLineId));
     return Success(ReturnRequest.tryParse({'return_number': 'RET-1', 'status': 'REQUESTED'})!);
   }
@@ -125,6 +130,37 @@ void main() {
       });
     });
 
+    test('a replacement claim carries its photos', () async {
+      final a = _Adapter(201, {'success': true, 'data': {'return_number': 'R10', 'status': 'REQUESTED', 'resolution_type': 'REPLACEMENT', 'request_kind': 'CLAIM'}});
+      final repo = OrderReturnsRepository(api: ApiClient.withDio(Dio(BaseOptions(baseUrl: 'https://x.test'))..httpClientAdapter = a));
+      final r = await repo.create('M1', lines: const [ReturnLine(11, 1)], reason: ReturnReason.damaged, resolution: ReturnResolution.replacement, claim: true, photos: const ['data:image/jpeg;base64,AA==']);
+      final sent = a.calls.single.data as Map;
+      expect(sent['resolution_type'], 'REPLACEMENT');
+      expect(sent['request_kind'], 'CLAIM');
+      expect(sent['photos'], ['data:image/jpeg;base64,AA==']);
+      final data = (r as Success<ReturnRequest>).data;
+      expect((data.isReplacement, data.isClaim, data.refundNote), (true, true, ''));
+    });
+
+    test('replaced: finished, and nothing is said about a refund', () {
+      final r = ReturnRequest.tryParse({'return_number': 'R1', 'status': 'REPLACED', 'resolution_type': 'REPLACEMENT', 'refund_status': 'NOT_APPLICABLE'})!;
+      expect((r.stage, r.isOpen, r.refundNote), (ReturnStage.replaced, false, ''));
+      final changed = ReturnRequest.tryParse({'return_number': 'R2', 'status': 'APPROVED', 'resolution_type': 'REFUND_ONLY', 'resolution_change': {'reason': 'Out of stock'}})!;
+      expect((changed.isReplacement, changed.changedToRefundReason), (false, 'Out of stock'));
+    });
+
+    test('photos: known picture types only, and 1 MB together', () async {
+      XFile file(List<int> head, int size) => XFile.fromData(Uint8List(size)..setAll(0, head), name: 'p');
+      const jpeg = [0xFF, 0xD8, 0xFF], png = [0x89, 0x50, 0x4E, 0x47];
+      final ok = await encodeReturnPhotos([file(jpeg, 10), file(png, 10)]);
+      expect(ok.problem, isNull);
+      expect(ok.photos.first, startsWith('data:image/jpeg;base64,'));
+      expect(ok.photos.last, startsWith('data:image/png;base64,'));
+      expect((await encodeReturnPhotos([file(const [0, 1, 2], 10)])).problem, contains('JPEG or PNG'));
+      expect((await encodeReturnPhotos([file(jpeg, 600000), file(jpeg, 600000)])).problem, contains('too large'));
+      expect((await encodeReturnPhotos(const [])).photos, isEmpty);
+    });
+
     test('cancel is sent to the return itself', () async {
       final a = _Adapter(200, {'success': true, 'data': {'return_number': 'RET/1/FY2627/00001', 'status': 'CANCELLED', 'can_cancel': false}});
       final repo = OrderReturnsRepository(api: ApiClient.withDio(Dio(BaseOptions(baseUrl: 'https://x.test'))..httpClientAdapter = a));
@@ -172,9 +208,9 @@ void main() {
   });
 
   group('return screen', () {
-    Future<_Returns> open(WidgetTester tester, {GroceryOrder? order}) async {
+    Future<_Returns> open(WidgetTester tester, {GroceryOrder? order, Future<XFile?> Function(ImageSource)? pickPhoto}) async {
       final returns = _Returns();
-      await pumpScreen(tester, const ReturnRequestScreen(orderNumber: 'MKT00164'), [
+      await pumpScreen(tester, ReturnRequestScreen(orderNumber: 'MKT00164', pickPhoto: pickPhoto), [
         groceryOrdersRepositoryProvider.overrideWithValue(_Orders(order ?? deliveredOrder())),
         orderReturnsRepositoryProvider.overrideWithValue(returns),
       ]);
@@ -214,6 +250,48 @@ void main() {
       expect(c.lines.single.quantity, 1);
       expect((c.reason, c.notes, c.sellerLineId), (ReturnReason.quality, 'smells off', null));
       expect(find.text('order page MKT00164'), findsOneWidget); // back to the order after submitting
+    });
+
+    testWidgets('an older server (or the admin switch off) offers a refund only', (tester) async {
+      for (final options in [null, false]) {
+        await open(tester, order: deliveredOrder(options: options));
+        expect(find.text('Replacement'), findsNothing);
+        expect(find.text('This is a product claim'), findsNothing);
+        expect(find.byKey(const Key('add_photo')), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('replacement: no refund amount, and it is sent as a replacement', (tester) async {
+      final returns = await open(tester, order: deliveredOrder(options: true));
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.tap(find.text('Replacement'));
+      await tester.pumpAndSettle();
+      expect(find.text('No extra charge'), findsOneWidget);
+      expect(find.text('Estimated refund'), findsNothing);
+      await tester.tap(find.text('Submit return'));
+      await tester.pumpAndSettle();
+      expect((returns.extras.single.resolution, returns.extras.single.claim), (ReturnResolution.replacement, false));
+    });
+
+    testWidgets('a claim needs a photo first', (tester) async {
+      final photo = XFile.fromData(Uint8List.fromList(const [0xFF, 0xD8, 0xFF, 1, 2]), name: 'a.jpg', length: 5);
+      final returns = await open(tester, order: deliveredOrder(options: true), pickPhoto: (_) async => photo);
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.tap(find.text('This is a product claim'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Submit claim'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      expect(returns.created, isEmpty);
+
+      await tester.tap(find.byKey(const Key('add_photo')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose from gallery'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Submit claim'));
+      await tester.pumpAndSettle();
+      expect(returns.extras.single.claim, isTrue);
+      expect(returns.extras.single.photos.single, startsWith('data:image/jpeg;base64,'));
     });
 
     testWidgets('items from two sellers in one request are refused', (tester) async {

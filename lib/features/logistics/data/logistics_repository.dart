@@ -80,7 +80,7 @@ class LogisticsRepository {
   // ── Get bookable time slots ──────────────────────────────────────────────
   // Fixed 2026-10-06 (AUDIT BUG-003 was a wrong-endpoint bug, not a missing
   // one): `/api/logistics/slots/` was never a real route — it 404'd and this
-  // method silently fell back to `_generateDefaultSlots()` on every call, so
+  // method silently fell back to made-up slots on every call, so
   // the customer always saw a generic client-made 09:00–18:00 hourly grid
   // no matter what the admin configured per service in Time Slot Management
   // (durations, hours, capacity — settings_hub's "Time Slot Management"
@@ -828,74 +828,6 @@ class LogisticsRepository {
   ApiError _toError(Object e) {
     if (e is ApiError) return e;
     return UnknownError(e.toString());
-  }
-
-  List<TimeSlot> _generateDefaultSlots(String date) {
-    return [
-      TimeSlot(
-        id: '${date}_09-10',
-        date: date,
-        startTime: '09:00',
-        endTime: '10:00',
-        label: '09:00 AM',
-      ),
-      TimeSlot(
-        id: '${date}_10-11',
-        date: date,
-        startTime: '10:00',
-        endTime: '11:00',
-        label: '10:00 AM',
-      ),
-      TimeSlot(
-        id: '${date}_11-12',
-        date: date,
-        startTime: '11:00',
-        endTime: '12:00',
-        label: '11:00 AM',
-      ),
-      TimeSlot(
-        id: '${date}_12-13',
-        date: date,
-        startTime: '12:00',
-        endTime: '13:00',
-        label: '12:00 PM',
-      ),
-      TimeSlot(
-        id: '${date}_14-15',
-        date: date,
-        startTime: '14:00',
-        endTime: '15:00',
-        label: '02:00 PM',
-      ),
-      TimeSlot(
-        id: '${date}_15-16',
-        date: date,
-        startTime: '15:00',
-        endTime: '16:00',
-        label: '03:00 PM',
-      ),
-      TimeSlot(
-        id: '${date}_16-17',
-        date: date,
-        startTime: '16:00',
-        endTime: '17:00',
-        label: '04:00 PM',
-      ),
-      TimeSlot(
-        id: '${date}_17-18',
-        date: date,
-        startTime: '17:00',
-        endTime: '18:00',
-        label: '05:00 PM',
-      ),
-      TimeSlot(
-        id: '${date}_18-19',
-        date: date,
-        startTime: '18:00',
-        endTime: '19:00',
-        label: '06:00 PM',
-      ),
-    ];
   }
 }
 

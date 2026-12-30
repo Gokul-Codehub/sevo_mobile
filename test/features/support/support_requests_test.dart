@@ -208,7 +208,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('We need your reply'), findsWidgets);
       expect(find.text('Can you send the receipt?'), findsOneWidget);
-      expect(find.text('SevoNiq Support'), findsOneWidget);
+      expect(find.text('SEVONIQ Support'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Sent it');
       await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pumpAndSettle();

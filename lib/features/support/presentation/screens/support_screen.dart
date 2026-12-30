@@ -102,7 +102,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Our customer care team is available 7 days a week from 8:00 AM to 9:00 PM.',
+              'Our customer care team is available 7 days a week from 8:00 AM to 8:00 PM.',
               style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.4),
             ),
             const SizedBox(height: 16),

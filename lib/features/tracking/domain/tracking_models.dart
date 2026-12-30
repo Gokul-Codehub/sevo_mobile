@@ -1,4 +1,3 @@
-import '../../booking/domain/booking_status.dart' show bookingStatusLabel;
 import 'dart:math' as math;
 
 import 'package:equatable/equatable.dart';

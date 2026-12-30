@@ -343,7 +343,7 @@ class BookAgainTile extends ConsumerWidget {
                           child: Text(
                             '$discountPct% OFF',
                             style: const TextStyle(
-                              fontSize: 9,
+                              fontSize: 10,
                               fontWeight: FontWeight.w900,
                               color: Colors.white,
                             ),

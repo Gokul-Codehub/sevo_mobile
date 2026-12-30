@@ -428,9 +428,9 @@ class _UnifiedActiveBackgroundPainter extends CustomPainter {
     // left and spans w - 2*inset) — so the two curves run exactly parallel
     // with an even gap between them, instead of a wavy banner sitting in a
     // plain rounded panel.
-    const amp = _WaveBottomClipper.defaultAmplitude;
+    const amp = _WaveBottomClipper.amplitude;
     const inset = _WaveBottomClipper.bannerInset;
-    final wavelength = (w - 2 * inset) / _WaveBottomClipper.defaultPeriods;
+    final wavelength = (w - 2 * inset) / _WaveBottomClipper.periods;
     double waveY(double x) =>
         h - amp + amp * math.sin(2 * math.pi * (x - inset) / wavelength);
     path.lineTo(w, waveY(w));

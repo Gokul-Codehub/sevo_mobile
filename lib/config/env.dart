@@ -78,11 +78,7 @@ class Env {
   static const String wsOtpPath = '/ws/auth/otp/';
 
   // ── App metadata ──
-  static const String appName = 'SevoNiq';
-  static const String appVersion = '1.1.8';
-
-  // ── Payment Gateway ──
-  static const String defaultRazorpayKeyId = 'rzp_live_caldimservices';
+  static const String appName = 'SEVONIQ';
 
   // ── Maps ──
   /// Optional Google Cloud Map ID (Cloud console > Map Management) with the
@@ -93,6 +89,7 @@ class Env {
       String.fromEnvironment('SEVO_MAP_ID', defaultValue: '');
 
   // ── Official Legal & Policy URLs ──
+  static const String termsUrl = 'https://sevo.co.in/terms';
   static const String privacyPolicyUrl = 'https://sevo.co.in/privacy/sevo/';
   static const String accountDeletionUrl = 'https://sevo.co.in/account-deletion/';
 

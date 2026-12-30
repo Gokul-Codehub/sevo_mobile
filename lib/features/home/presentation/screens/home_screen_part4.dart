@@ -134,7 +134,7 @@ class _GoodsTransportCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             Image.asset(
-              'assets/images/cross_sell_goods_transport.png',
+              'assets/images/cross_sell_goods_transport.webp',
               fit: BoxFit.cover,
               alignment: Alignment.centerRight,
               errorBuilder: (_, _, _) => Container(
@@ -189,7 +189,7 @@ class _GoodsTransportCard extends StatelessWidget {
                             Text(
                               'FAST MOVERS',
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 10,
                                 fontWeight: FontWeight.w800,
                                 color: Color(0xFF1E293B),
                                 letterSpacing: 0.4,
@@ -291,7 +291,7 @@ class _FreshProduceCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             Image.asset(
-              'assets/images/cross_sell_vegetables.jpg',
+              'assets/images/cross_sell_vegetables.webp',
               fit: BoxFit.cover,
               alignment: Alignment.centerRight,
               errorBuilder: (_, _, _) => Container(
@@ -343,7 +343,7 @@ class _FreshProduceCard extends StatelessWidget {
                         child: const Text(
                           'FARM FRESH',
                           style: TextStyle(
-                            fontSize: 8.5,
+                            fontSize: 10,
                             fontWeight: FontWeight.w800,
                             color: AppColors.groceryGreenDark,
                             letterSpacing: 0.3,
@@ -448,7 +448,7 @@ class _GroceriesCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             Image.asset(
-              'assets/images/cross_sell_groceries.png',
+              'assets/images/cross_sell_groceries.webp',
               fit: BoxFit.cover,
               alignment: Alignment.centerRight,
               errorBuilder: (_, _, _) => Container(
@@ -500,7 +500,7 @@ class _GroceriesCard extends StatelessWidget {
                         child: const Text(
                           'DAILY DEALS',
                           style: TextStyle(
-                            fontSize: 8.5,
+                            fontSize: 10,
                             fontWeight: FontWeight.w800,
                             color: AppColors.serviceBlueDark,
                             letterSpacing: 0.3,

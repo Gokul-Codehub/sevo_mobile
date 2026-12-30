@@ -1,35 +1,14 @@
 import 'package:calservices_customer/core/errors/api_error.dart';
 import 'package:calservices_customer/core/utils/image_url_helper.dart';
 import 'package:calservices_customer/features/addresses/domain/address_models.dart';
-import 'package:calservices_customer/features/addresses/presentation/screens/add_edit_address_screen.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
 import 'package:calservices_customer/features/logistics/data/logistics_repository.dart';
 import 'package:calservices_customer/features/logistics/domain/logistics_models.dart';
 import 'package:calservices_customer/features/logistics/domain/logistics_providers.dart';
-import 'package:calservices_customer/features/tracking/data/tracking_service.dart';
 import 'package:calservices_customer/features/tracking/domain/tracking_models.dart';
-import 'package:calservices_customer/features/tracking/presentation/screens/live_tracking_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-class _MockTrackingNotifier extends TrackingNotifier {
-  @override
-  TrackingUpdate build(TrackingArgs arg) {
-    return TrackingUpdate(
-      status: 'en_route',
-      freshness: 'LIVE',
-      isAccepted: true,
-      technicianAssigned: true,
-      technicianLat: 12.754598,
-      technicianLng: 77.834477,
-      technicianName: 'Ramesh Kumar',
-      etaMinutes: 12,
-      updatedAt: DateTime(2026, 8, 24),
-      isLiveWs: true,
-    );
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

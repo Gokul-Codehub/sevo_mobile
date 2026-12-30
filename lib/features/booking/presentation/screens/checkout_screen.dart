@@ -1,3 +1,4 @@
+import '../../../auth/presentation/widgets/ask_mobile_number.dart';
 import '../../../auth/domain/auth_return.dart';
 import '../../../../core/analytics/analytics_manager.dart';
 import 'dart:async';
@@ -21,7 +22,6 @@ import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../addresses/domain/address_models.dart';
 import '../../../addresses/domain/address_notifier.dart';
-import '../../../auth/domain/auth_notifier.dart';
 import '../../../catalog/domain/catalog_models.dart';
 import '../../../catalog/domain/catalog_providers.dart';
 import '../../../logistics/domain/logistics_providers.dart';
@@ -77,7 +77,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (mounted) AppToast.show(context, 'Could not open the photo.', type: AppToastType.error);
     }
   }
-  final _phoneController = TextEditingController();
 
   // Mason = site consultation (see mason_rules.dart): free within 15 km, no GST / platform fee, plus the work
   // area (Minor Masonry) or bathroom size (Bathroom Tile Fixing) the quotation is based on.
@@ -200,7 +199,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   void dispose() {
     _notesController.dispose();
-    _phoneController.dispose();
     _couponController.dispose();
     _masonAreaController.dispose();
     // Not clearing selectedBookingServiceIdProvider/selectedTimeSlotProvider
@@ -250,7 +248,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final selectedAddress = ref.read(selectedAddressProvider);
     final selectedDate = ref.read(selectedBookingDateProvider);
     final selectedSlot = ref.read(selectedTimeSlotProvider);
-    final currentUser = ref.read(currentUserProvider);
 
     final List<CartItem> itemsToBook;
     if (_scheduledService != null) {
@@ -321,12 +318,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       }
     }
 
+    final contactPhone = await ensureMobileNumber(context, ref);
+    if (contactPhone == null || !mounted) return;
+
     setState(() => _isLoading = true);
 
     final dateFormatted = DateFormat('yyyy-MM-dd').format(selectedDate);
-    final contactPhone = _phoneController.text.trim().isNotEmpty
-        ? _phoneController.text.trim()
-        : currentUser?.phone;
 
     // Fixed 2026-08-27: createBooking() requires totalAmount, but this call
     // never supplied it — a compile-blocking bug (same class as the one

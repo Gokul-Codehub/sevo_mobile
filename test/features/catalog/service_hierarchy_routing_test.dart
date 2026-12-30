@@ -5,12 +5,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:calservices_customer/features/auth/domain/auth_models.dart';
 import 'package:calservices_customer/features/auth/domain/auth_notifier.dart';
 import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
-import 'package:calservices_customer/features/catalog/domain/catalog_providers.dart';
-import 'package:calservices_customer/features/catalog/presentation/screens/category_detail_screen.dart';
 import 'package:calservices_customer/features/catalog/presentation/widgets/service_card.dart';
 import 'package:calservices_customer/routing/app_router.dart';
 

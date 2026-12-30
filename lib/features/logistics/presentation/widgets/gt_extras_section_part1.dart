@@ -288,7 +288,7 @@ class GtPaymentMethodPicker extends ConsumerWidget {
       if (wallet != null && wallet > 0)
         (
           id: 'wallet',
-          label: 'SevoNiq wallet (₹${wallet.toStringAsFixed(wallet % 1 == 0 ? 0 : 2)})',
+          label: 'SEVONIQ wallet (₹${wallet.toStringAsFixed(wallet % 1 == 0 ? 0 : 2)})',
           hint: walletEnough
               ? 'Pay the full fare from your wallet'
               : canSplit

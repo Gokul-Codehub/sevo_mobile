@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:calservices_customer/core/network/network_state.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
@@ -105,7 +104,7 @@ void main() {
     await tester.pump();
     expect(find.text('Try again'), findsNothing);
     await tester.pump(const Duration(seconds: 6));
-    expect(find.textContaining('Still trying to reach SevoNiq'), findsOneWidget);
+    expect(find.textContaining('Still trying to reach SEVONIQ'), findsOneWidget);
     final before = h.categoryCalls;
     await tester.tap(find.text('Try again'));
     await tester.pump();

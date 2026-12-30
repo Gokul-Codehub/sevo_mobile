@@ -24,7 +24,7 @@ class PreBookCartBanner extends ConsumerWidget {
             child: AspectRatio(
               aspectRatio: 1208 / 138,
               child: Image.asset(
-                'assets/images/preorder_banner_maroon.png',
+                'assets/images/preorder_banner_maroon.webp',
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),

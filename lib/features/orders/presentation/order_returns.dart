@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/errors/api_error.dart';
 import '../../../core/errors/error_manager.dart';
@@ -13,6 +14,8 @@ import '../../../shared/widgets/state_widgets.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../data/grocery_orders_repository.dart';
 import '../data/order_returns_repository.dart';
+import '../data/return_photos.dart';
+import '../../feedback/presentation/widgets/review_photo_picker.dart';
 import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 const _green = AppColors.swatch1B7F4B;
@@ -20,7 +23,7 @@ const _green = AppColors.swatch1B7F4B;
 String _rupees(double v) => '₹${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)}';
 
 Color _stageColor(ReturnStage s) => switch (s) {
-      ReturnStage.refunded => _green,
+      ReturnStage.refunded || ReturnStage.replaced => _green,
       ReturnStage.rejected || ReturnStage.cancelled => AppColors.red800,
       _ => const Color(0xFFE65100),
     };
@@ -211,7 +214,19 @@ class _ReturnRow extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 4),
-        Text([r.reasonLabel, if (r.refundAmount > 0 && r.stage != ReturnStage.cancelled) _rupees(r.refundAmount)].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        Text(
+          [
+            if (r.isClaim) 'Product claim',
+            r.reasonLabel,
+            if (r.isReplacement) 'Replacement, no extra charge' else if (r.refundAmount > 0 && r.stage != ReturnStage.cancelled) _rupees(r.refundAmount),
+          ].where((s) => s.isNotEmpty).join(' · '),
+          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        if (!r.isReplacement && r.changedToRefundReason.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('You get a refund instead of a replacement: ${r.changedToRefundReason}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ),
         if (r.refundNote.isNotEmpty) Text(r.refundNote, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: r.refundStatus.toUpperCase() == 'REFUNDED' ? _green : AppColors.amber700)),
         if (r.stage == ReturnStage.rejected && r.rejectionReason.isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text('Reason: ${r.rejectionReason}', style: const TextStyle(fontSize: 12, color: AppColors.red800))),
@@ -322,8 +337,11 @@ Future<String?> _askCancelReturnReason(BuildContext context) {
 
 /// Pick the items (and how many) to return, say why, and send the request.
 class ReturnRequestScreen extends ConsumerStatefulWidget {
-  const ReturnRequestScreen({super.key, required this.orderNumber});
+  const ReturnRequestScreen({super.key, required this.orderNumber, this.pickPhoto});
   final String orderNumber;
+
+  /// Test seam: replaces the camera / gallery.
+  final Future<XFile?> Function(ImageSource source)? pickPhoto;
 
   @override
   ConsumerState<ReturnRequestScreen> createState() => _ReturnRequestScreenState();
@@ -333,6 +351,9 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
   final Map<int, int> _qty = {}; // order item id -> quantity to return (absent/0 = not returning)
   ReturnReason _reason = ReturnReason.damaged;
   final _notes = TextEditingController();
+  ReturnResolution _resolution = ReturnResolution.refund;
+  bool _claim = false;
+  List<XFile> _photos = const [];
   bool _busy = false;
 
   @override
@@ -357,19 +378,36 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
       }
       sellerLineId = o.sellerLines.where((l) => l.sellerId == sellers.first).firstOrNull?.id;
     }
+    // The server may have stopped offering these while the form was open.
+    final claim = _claim && o.canClaim;
+    final resolution = o.canReplace ? _resolution : ReturnResolution.refund;
+    if (claim && _photos.isEmpty) {
+      AppToast.show(context, 'Please add at least one photo for a product claim.', type: AppToastType.error);
+      return;
+    }
     setState(() => _busy = true);
+    final sent = await encodeReturnPhotos(o.canClaim || o.canReplace ? _photos : const []);
+    if (!mounted) return;
+    if (sent.problem != null) {
+      setState(() => _busy = false);
+      AppToast.show(context, sent.problem!, type: AppToastType.error);
+      return;
+    }
     final r = await ref.read(orderReturnsRepositoryProvider).create(
           o.orderNumber,
           lines: [for (final i in picked) ReturnLine(i.id!, _qty[i.id]!)],
           reason: _reason,
           notes: _notes.text,
           sellerLineId: sellerLineId,
+          resolution: resolution,
+          claim: claim,
+          photos: sent.photos,
         );
     if (!mounted) return;
     setState(() => _busy = false);
     switch (r) {
       case Success(:final data):
-        AppToast.show(context, 'Return #${data.returnNumber} submitted.', type: AppToastType.success);
+        AppToast.show(context, '${claim ? 'Claim' : 'Return'} #${data.returnNumber} submitted.', type: AppToastType.success);
         ref.invalidate(orderReturnsProvider(o.orderNumber));
         ref.invalidate(groceryOrderProvider(o.orderNumber));
         // Normally pushed from the order page; if opened directly (deep link) go to the order instead.
@@ -398,6 +436,7 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
           error: (e, _) => ErrorState.from(e, onRetry: () => ref.invalidate(groceryOrderProvider(widget.orderNumber))),
           data: (o) {
             final refund = [for (final i in o.items) if (i.id != null) i.unitPrice * (_qty[i.id] ?? 0)].fold<double>(0, (a, b) => a + b);
+            final replace = o.canReplace && _resolution == ReturnResolution.replacement;
             return Column(children: [
               Expanded(
                 child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -419,6 +458,32 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
                           onChanged: (q) => setState(() => _qty[o.items[idx].id!] = q),
                         ),
                       ),
+                  if (o.canReplace) ...[
+                    const SizedBox(height: 12),
+                    const Text('What would you like?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final r in ReturnResolution.values)
+                        PressScale(
+                          child: ChoiceChip(label: Text(r.label), selected: _resolution == r, onSelected: (_) => setState(() => _resolution = r)),
+                        ),
+                    ]),
+                    if (_resolution == ReturnResolution.replacement)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text('We bring the same item and collect the old one. If it is out of stock, our team offers a refund instead.', style: TextStyle(fontSize: 12, height: 1.35, color: AppColors.textSecondary)),
+                      ),
+                  ],
+                  if (o.canClaim)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      dense: true,
+                      value: _claim,
+                      onChanged: (v) => setState(() => _claim = v ?? false),
+                      title: const Text('This is a product claim', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      subtitle: const Text('For a serious problem with the product. Our own team checks it. A photo is needed.', style: TextStyle(fontSize: 12)),
+                    ),
                   const SizedBox(height: 12),
                   const FadeSlideIn(
                     index: 1,
@@ -441,6 +506,17 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
                       decoration: const InputDecoration(labelText: 'Anything else we should know? (optional)', border: OutlineInputBorder()),
                     ),
                   ),
+                  if (o.canClaim || o.canReplace) ...[
+                    const SizedBox(height: 6),
+                    ReviewPhotoPicker(
+                      photos: _photos,
+                      max: kReturnPhotosMax,
+                      onChanged: (p) => setState(() => _photos = p),
+                      pick: widget.pickPhoto ?? pickReturnPhoto,
+                      title: _claim && o.canClaim ? 'Add photos (needed)' : 'Add photos (optional)',
+                      subtitle: 'Show the problem with the item.',
+                    ),
+                  ],
                 ]),
               ),
               AboveNavBar(
@@ -450,10 +526,10 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
                   child: Row(children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        const Text('Estimated refund', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                        Text(replace ? 'Replacement' : 'Estimated refund', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
                         BounceOnChange(
-                          value: refund,
-                          child: Text(_rupees(refund), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: AppColors.navy)),
+                          value: replace ? 'replace' : refund,
+                          child: Text(replace ? 'No extra charge' : _rupees(refund), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: AppColors.navy)),
                         ),
                       ]),
                     ),
@@ -463,7 +539,7 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
                         onPressed: _busy ? null : () => _submit(o),
                         child: _busy
                             ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Text('Submit return'),
+                            : Text(_claim && o.canClaim ? 'Submit claim' : 'Submit return'),
                       ),
                     ),
                   ]),

@@ -353,7 +353,7 @@ class ProductCard extends ConsumerWidget {
                       child: const Text(
                         'OFFER',
                         style: TextStyle(
-                          fontSize: 8.5,
+                          fontSize: 10,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                           letterSpacing: 0.3,
@@ -626,7 +626,7 @@ class ProductCard extends ConsumerWidget {
                                       Text(
                                         'Popular',
                                         style: TextStyle(
-                                          fontSize: 8.5,
+                                          fontSize: 10,
                                           fontWeight: FontWeight.w700,
                                           color: Colors.white,
                                         ),
@@ -657,7 +657,7 @@ class ProductCard extends ConsumerWidget {
                                         const Text(
                                           'OUT OF STOCK',
                                           style: TextStyle(
-                                            fontSize: 9,
+                                            fontSize: 10,
                                             fontWeight: FontWeight.w800,
                                             color: AppColors.error,
                                             letterSpacing: 0.3,
@@ -667,7 +667,7 @@ class ProductCard extends ConsumerWidget {
                                           const Text(
                                             'Pre-order it for later',
                                             style: TextStyle(
-                                              fontSize: 9,
+                                              fontSize: 10,
                                               height: 1.35,
                                               fontWeight: FontWeight.w700,
                                               color: Color(0xFF9A3412),
@@ -932,7 +932,7 @@ class QuickAddControl extends ConsumerWidget {
         child: const Text(
           'OUT',
           style: TextStyle(
-            fontSize: 9.5,
+            fontSize: 10,
             fontWeight: FontWeight.w700,
             color: AppColors.textHint,
           ),

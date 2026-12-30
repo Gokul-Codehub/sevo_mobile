@@ -322,7 +322,7 @@ class _ComboOfferCardState extends ConsumerState<ComboOfferCard> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 9.5,
+                                      fontSize: 10,
                                       fontWeight: FontWeight.w800,
                                       color: _sale,
                                     ),

@@ -18,13 +18,24 @@ enum ReturnReason {
   final String label;
 }
 
+/// What the customer wants for the items.
+enum ReturnResolution {
+  refund('REFUND_ONLY', 'Refund'),
+  replacement('REPLACEMENT', 'Replacement');
+
+  const ReturnResolution(this.code, this.label);
+  final String code;
+  final String label;
+}
+
 /// How far a return request has got.
-enum ReturnStage { requested, approved, pickedUp, refunded, rejected, cancelled }
+enum ReturnStage { requested, approved, pickedUp, refunded, replaced, rejected, cancelled }
 
 ReturnStage returnStageFrom(String? status) => switch ((status ?? '').toUpperCase()) {
       'APPROVED' => ReturnStage.approved,
       'PICKED_UP' => ReturnStage.pickedUp,
       'REFUNDED' => ReturnStage.refunded,
+      'REPLACED' => ReturnStage.replaced,
       'REJECTED' => ReturnStage.rejected,
       'CANCELLED' => ReturnStage.cancelled,
       _ => ReturnStage.requested,
@@ -90,7 +101,20 @@ class ReturnRequest {
     this.timeline = const [],
     this.pickup,
     this.canCancel = false,
+    this.resolution = ReturnResolution.refund,
+    this.isClaim = false,
+    this.changedToRefundReason = '',
   });
+
+  /// Refund or replacement, as it stands now.
+  final ReturnResolution resolution;
+  bool get isReplacement => resolution == ReturnResolution.replacement;
+
+  /// A product claim: checked by the platform's own team, with photos.
+  final bool isClaim;
+
+  /// Set when a replacement was asked for but a refund is given instead (for example, no stock).
+  final String changedToRefundReason;
 
   /// The server's answer: true until the items are collected.
   final bool canCancel;
@@ -116,7 +140,7 @@ class ReturnRequest {
   bool get isOpen => stage == ReturnStage.requested || stage == ReturnStage.approved || stage == ReturnStage.pickedUp;
 
   /// What the customer should be told about the money.
-  String get refundNote => switch (refundStatus.toUpperCase()) {
+  String get refundNote => isReplacement ? '' : switch (refundStatus.toUpperCase()) {
         'REFUNDED' => 'Refunded',
         'MANUAL_REVIEW' => 'Refund will be adjusted by our team',
         'FAILED' => 'Refund needs attention - our team will contact you',
@@ -146,6 +170,9 @@ class ReturnRequest {
       ],
       pickup: ReturnPickup.tryParse(raw['pickup']),
       canCancel: raw['can_cancel'] == true,
+      resolution: (raw['resolution_type'] ?? '').toString().toUpperCase() == ReturnResolution.replacement.code ? ReturnResolution.replacement : ReturnResolution.refund,
+      isClaim: (raw['request_kind'] ?? '').toString().toUpperCase() == 'CLAIM',
+      changedToRefundReason: raw['resolution_change'] is Map ? ((raw['resolution_change'] as Map)['reason'] ?? '').toString() : '',
     );
   }
 }
@@ -168,6 +195,9 @@ class OrderReturnsRepository {
     required ReturnReason reason,
     String notes = '',
     int? sellerLineId,
+    ReturnResolution resolution = ReturnResolution.refund,
+    bool claim = false,
+    List<String> photos = const [],
   }) async {
     if (lines.isEmpty) return const Failure(ValidationError('Please select at least one item to return.'));
     try {
@@ -178,7 +208,9 @@ class OrderReturnsRepository {
         'reason': reason.code,
         'customer_notes': notes.trim(),
         'seller_line_id': sellerLineId,
-        'resolution_type': 'REFUND_ONLY',
+        'resolution_type': resolution.code,
+        if (claim) 'request_kind': 'CLAIM',
+        if (photos.isNotEmpty) 'photos': photos, // data:image/jpeg;base64,... (see return_photos.dart)
       });
       return ResponseNormalizer.extract(response, (data) => ReturnRequest.tryParse(data) ?? (throw const ParseError()));
     } on Exception catch (e) {

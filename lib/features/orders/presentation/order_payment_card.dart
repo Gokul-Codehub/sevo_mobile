@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/errors/api_error.dart';
 import '../../../core/errors/error_manager.dart';
@@ -148,6 +149,62 @@ class _OrderPaymentChoiceCardState extends ConsumerState<OrderPaymentChoiceCard>
             ),
           ),
         ],
+      ]),
+    );
+  }
+}
+
+/// The delivery partner opened a payment link for this cash order: pay with that one, or in cash. The order page checks
+/// the payment again when the customer comes back to the app.
+class RiderPaymentLinkCard extends StatelessWidget {
+  const RiderPaymentLinkCard({super.key, required this.link, this.open});
+  final RiderPaymentLink link;
+
+  /// Test seam: replaces opening the browser.
+  final Future<bool> Function(Uri url)? open;
+
+  Future<void> _open(BuildContext context) async {
+    var ok = false;
+    try {
+      ok = await (open ?? (u) => launchUrl(u, mode: LaunchMode.externalApplication))(link.url!);
+    } catch (_) {}
+    if (!ok && context.mounted) {
+      AppToast.show(context, 'Could not open the payment page. Please ask your delivery partner to show it, or pay in cash.', type: AppToastType.error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = '₹${link.amount.toStringAsFixed(link.amount == link.amount.roundToDouble() ? 0 : 2)}';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 10, offset: Offset(0, 3))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Pay your delivery partner online', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
+        const SizedBox(height: 2),
+        Text(
+          link.url == null ? 'The payment link for $amount is being made. It appears here in a moment.' : 'Your delivery partner opened a secure Razorpay payment for this order.',
+          style: const TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textSecondary),
+        ),
+        if (link.url != null) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: _green, padding: const EdgeInsets.symmetric(vertical: 14)),
+              onPressed: () => _open(context),
+              child: Text('Pay $amount online'),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        const Text('Prefer cash? Ask your delivery partner to cancel the online payment first.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
       ]),
     );
   }

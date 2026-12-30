@@ -59,6 +59,8 @@ android {
 
     buildTypes {
         release {
+            // Without key.properties only the test key is available; the check at the end of this file then stops a
+            // release build instead of quietly making one that Play Store refuses.
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
@@ -86,4 +88,17 @@ dependencies {
     // Pulls in java.time / java.util.function etc. on API levels below 26 —
     // required alongside isCoreLibraryDesugaringEnabled above.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+}
+
+// A release build signed with the test key cannot be uploaded to Play Store or update the installed app.
+// To make one on purpose (speed test on your own phone):
+//   flutter build apk --release --android-project-arg=allowDebugSigning=true
+gradle.taskGraph.whenReady {
+    val release = allTasks.any { it.project == project && it.name in setOf("assembleRelease", "bundleRelease", "packageRelease", "packageReleaseBundle") }
+    if (release && !rootProject.file("key.properties").exists() && !project.hasProperty("allowDebugSigning")) {
+        throw GradleException(
+            "This release build has no signing key: android/key.properties is missing on this computer. " +
+                "Copy it (and the keystore file it names) from the computer that makes the Play Store builds."
+        )
+    }
 }

@@ -159,7 +159,7 @@ class _VariantRow extends ConsumerWidget {
                     child: const Text(
                       'Sold out',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: Colors.white),
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white),
                     ),
                   ),
                 ),

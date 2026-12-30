@@ -38,7 +38,6 @@ const Color _gpGreen = Color(0xFF157038); // matches the category page Add butto
 const Color _gpOfferYellow = AppColors.swatchF9C93A;
 const Color _gpOfferOrange = AppColors.warning;
 const Color _gpOfferDeep = Color(0xFFD97706);
-const Color _gpGreenDark =Color(0xFF10612F); // matches the Go to Cart pill
 
 /// Dedicated product page for groceries, vegetables and fruits —
 /// deliberately SEPARATE from [ServiceDetailScreen].
@@ -181,11 +180,11 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
     final hasUnits = enrichedProduct != null && enrichedProduct.hasSelectableVariants;
     MarketplaceProduct? selectedVariant;
     if (hasUnits) {
-      final wanted = _selectedVariantId ?? enrichedProduct!.id;
-      selectedVariant = enrichedProduct!.variants.where((v) => v.id == wanted).firstOrNull;
+      final wanted = _selectedVariantId ?? enrichedProduct.id;
+      selectedVariant = enrichedProduct.variants.where((v) => v.id == wanted).firstOrNull;
     }
     final switched = selectedVariant != null && selectedVariant.id != enrichedProduct!.id;
-    final ServiceItem product = switched ? _variantItem(selectedVariant!, base) : base;
+    final ServiceItem product = switched ? _variantItem(selectedVariant, base) : base;
     final MarketplaceProduct? activeSource = switched ? selectedVariant : enrichedProduct;
     // The size shown under the name and in the "Pack" cell. The page first paints from the list item (a search card
     // carries no unit), so once the seller's full product has loaded ITS unit / pack size / variant label wins.
@@ -430,7 +429,7 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
                           const SizedBox(height: 6),
                           InkWell(
                             borderRadius: BorderRadius.circular(6),
-                            onTap: () => context.push('/brand/${Uri.encodeComponent(activeSource!.brand!.trim())}'),
+                            onTap: () => context.push('/brand/${Uri.encodeComponent(activeSource.brand!.trim())}'),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 2),
                               child: Row(
@@ -526,7 +525,7 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
                         if (hasUnits) ...[
                           const SizedBox(height: 18),
                           _UnitSelector(
-                            variants: enrichedProduct!.variants,
+                            variants: enrichedProduct.variants,
                             selectedId: selectedVariant?.id ?? enrichedProduct.id,
                             attributeName: enrichedProduct.variantAttributeName,
                             onSelect: (id) => setState(() => _selectedVariantId = id),
@@ -540,7 +539,7 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
                           const SizedBox(height: 20),
                           _AboutItemTeaser(
                             text: effectiveDescription!.trim(),
-                            onSeeDetails: () => _showAboutSheet(context, product, effectiveDescription!.trim(), galleryUrls),
+                            onSeeDetails: () => _showAboutSheet(context, product, effectiveDescription.trim(), galleryUrls),
                           ),
                         ],
 
@@ -663,7 +662,6 @@ class _ProductAboutSection extends StatelessWidget {
   static final RegExp _numbered = RegExp(r'^(\d{1,2})[.)]\s+(.+)$');
 
   static const _body = TextStyle(fontSize: 13, fontWeight: FontWeight.w400, color: AppColors.textSecondary, height: 1.5);
-  static const _strong = TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary, height: 1.5);
 
   static IconData _iconFor(String label) {
     switch (_norm(label)) {

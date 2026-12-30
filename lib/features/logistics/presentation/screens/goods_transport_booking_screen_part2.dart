@@ -122,12 +122,11 @@ class _FareQuoteView extends StatelessWidget {
 }
 
 class _FareTextRow extends StatelessWidget {
-  const _FareTextRow(this.label, this.value, {this.bold = false, this.color});
+  const _FareTextRow(this.label, this.value, {this.bold = false});
 
   final String label;
   final String value;
   final bool bold;
-  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -137,9 +136,9 @@ class _FareTextRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
-            child: Text(label, style: TextStyle(fontSize: 11.5, color: color ?? AppColors.textSecondary, fontWeight: bold ? FontWeight.w600 : FontWeight.w400)),
+            child: Text(label, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary, fontWeight: bold ? FontWeight.w600 : FontWeight.w400)),
           ),
-          Text(value, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color ?? AppColors.navy)),
+          Text(value, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.navy)),
         ],
       ),
     );

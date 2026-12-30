@@ -20,7 +20,6 @@ import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 // Combo page palette — same as the grocery product page.
 const Color _cbGreen = Color(0xFF157038);
-const Color _cbHero = Color(0xFFF4F6F4);
 const Color _cbCream = Colors.white;
 /// Light page tint behind the whole screen (neutral light grey; cards stay white).
 const Color _cbPage = Color(0xFFF5F6F8);

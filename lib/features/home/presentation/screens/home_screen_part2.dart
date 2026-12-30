@@ -352,7 +352,7 @@ class _HomeFooter extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            '\u00a9 ${DateTime.now().year} SevoNiq. All rights reserved.',
+            '\u00a9 ${DateTime.now().year} SEVONIQ. All rights reserved.',
             style: const TextStyle(fontSize: 10.5, color: AppColors.textHint),
           ),
         ],
@@ -365,21 +365,15 @@ class _HomeFooter extends StatelessWidget {
 /// [_PromoBannerSlide._waveCard]). The wave occupies the bottom ~2x[amplitude]
 /// pixels; everything above is a normal rectangle.
 class _WaveBottomClipper extends CustomClipper<Path> {
-  const _WaveBottomClipper({
-    this.amplitude = defaultAmplitude,
-    this.periods = defaultPeriods,
-  });
+  const _WaveBottomClipper();
 
   /// Shared with the Home header panel's bottom edge so the two waves match.
-  static const double defaultAmplitude = 7;
-  static const double defaultPeriods = 5;
+  static const double amplitude = 7;
+  static const double periods = 5;
 
   /// Horizontal inset of the banner this clipper shapes (see
   /// `_PromoBannerSlide._waveCard`).
   static const double bannerInset = 16;
-
-  final double amplitude;
-  final double periods;
 
   @override
   Path getClip(Size size) {
@@ -400,8 +394,7 @@ class _WaveBottomClipper extends CustomClipper<Path> {
   }
 
   @override
-  bool shouldReclip(covariant _WaveBottomClipper old) =>
-      old.amplitude != amplitude || old.periods != periods;
+  bool shouldReclip(covariant _WaveBottomClipper old) => false;
 }
 
 /// Dedicated admin-uploaded hero video (or image) for the active Home mode,

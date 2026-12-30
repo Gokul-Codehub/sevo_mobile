@@ -93,6 +93,7 @@ void main() {
         seen.add(LoadAhead.active);
         await Future<void>.delayed(Duration.zero);
         seen.add(LoadAhead.active);
+        return null;
       });
       await _settle();
       expect(seen, [true, true]);

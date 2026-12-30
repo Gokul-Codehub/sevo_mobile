@@ -8,7 +8,6 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../../domain/catalog_models.dart';
 import '../../domain/catalog_providers.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../../shared/widgets/slow_load_gate.dart';
 import '../../../../shared/widgets/state_widgets.dart';

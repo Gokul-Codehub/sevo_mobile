@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -62,7 +61,6 @@ class TrackingNotifier extends AutoDisposeFamilyNotifier<TrackingUpdate, Trackin
   /// than the status already on screen, so it must not push the status back (a late reply used to flip
   /// "on the way" back to "assigned" for a few seconds).
   DateTime? _lastWsStatusChange;
-  int _pollTick = 0;
 
   /// Stops REST polling while the app is in the background (battery/data) and
   /// refreshes once on resume.
@@ -73,7 +71,6 @@ class TrackingNotifier extends AutoDisposeFamilyNotifier<TrackingUpdate, Trackin
     _isDisposed = false;
     _reconnectAttempts = 0;
     _lastWsFrame = null;
-    _pollTick = 0;
 
     _lifecycle = _LifecycleHook(
       onPause: () => _pollingTimer?.cancel(),
@@ -243,7 +240,6 @@ class TrackingNotifier extends AutoDisposeFamilyNotifier<TrackingUpdate, Trackin
     late final Timer timer;
     timer = Timer(_pollInterval(), () async {
       if (_isDisposed || state.isTerminal) return;
-      _pollTick++;
       await _pollOnce(arg);
       // Only the latest chain continues (a restart while this poll was in
       // flight already started a new one).

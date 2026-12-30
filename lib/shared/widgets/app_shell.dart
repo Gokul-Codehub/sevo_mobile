@@ -451,7 +451,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 9,
+                    fontSize: 10,
                     fontWeight: FontWeight.w800,
                     height: 1.1,
                   ),

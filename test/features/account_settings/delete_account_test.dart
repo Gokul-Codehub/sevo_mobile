@@ -3,7 +3,6 @@ import 'package:calservices_customer/core/network/api_client.dart';
 import 'package:calservices_customer/core/storage/secure_storage.dart';
 import 'package:calservices_customer/features/account_settings/presentation/delete_account_screen.dart';
 import 'package:calservices_customer/features/auth/data/auth_repository.dart';
-import 'package:calservices_customer/features/auth/domain/auth_notifier.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

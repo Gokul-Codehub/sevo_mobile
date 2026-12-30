@@ -4,7 +4,6 @@ import 'package:calservices_customer/features/addresses/domain/address_notifier.
 import 'package:calservices_customer/features/booking/domain/booking_models.dart';
 import 'package:calservices_customer/features/booking/domain/booking_providers.dart';
 import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
-import 'package:calservices_customer/features/booking/presentation/screens/checkout_screen.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_providers.dart';
 import 'package:calservices_customer/features/catalog/presentation/screens/category_detail_screen.dart';
@@ -325,6 +324,7 @@ void main() {
           .read(bookingActionControllerProvider.notifier)
           .createBooking(
             customItems: [CartItem(service: acService, quantity: 1)],
+            contactPhone: '9876501234',
             date: '2026-08-25',
             slot: const TimeSlot(
               id: 'slot-1',
@@ -344,6 +344,29 @@ void main() {
       expect(container.read(cartProvider).length, equals(1));
       expect(container.read(cartProvider).first.service.title, equals('Beetroot'));
       expect(container.read(cartProvider).first.quantity, equals(4));
+    });
+
+    test('FLOW-19: a booking without a real mobile number is refused, never sent with a made-up one', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(apiClientProvider).dio.httpClientAdapter = _MockSuccessAdapter();
+      container.read(selectedAddressProvider.notifier).state =
+          const Address(id: 107, addressLine1: '12 Main Street', city: 'Hosur', postalCode: '635109');
+
+      final result = await container.read(bookingActionControllerProvider.notifier).createBooking(
+            customItems: [
+              CartItem(
+                service: ServiceItem(id: 490, categoryId: 15, title: 'AC Service', slug: 'ac-service', price: Decimal.fromInt(899)),
+                quantity: 1,
+              ),
+            ],
+            date: '2026-08-25',
+            slot: const TimeSlot(id: 's', date: '2026-08-25', startTime: '10:00', endTime: '12:00', label: '10:00 AM - 12:00 PM'),
+            totalAmount: Decimal.fromInt(899),
+          );
+
+      expect(result.booking, isNull);
+      expect(result.error, contains('mobile number'));
     });
   });
 }

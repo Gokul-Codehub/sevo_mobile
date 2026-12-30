@@ -7,7 +7,6 @@ import '../../../../core/network/api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../../shared/widgets/listing_skeleton.dart';
-import '../../../../shared/widgets/motion.dart';
 import '../../../../shared/widgets/slow_load_gate.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../../domain/department_products.dart';

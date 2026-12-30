@@ -238,49 +238,33 @@ class ServiceCard extends ConsumerWidget {
                               color: AppColors.textSecondary,
                             ),
                           ),
-                        ] else ...[
+                        ] else
+                          // Only real reviews are shown (it used to say "4.8 (336)" on every service).
                           Row(
                             children: [
-                              const Icon(
-                                Icons.star_rounded,
-                                size: 15,
-                                color: AppColors.star,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                service.rating.toStringAsFixed(1),
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.navy,
+                              if (service.hasReviews) ...[
+                                const Icon(Icons.star_rounded, size: 15, color: AppColors.star),
+                                const SizedBox(width: 2),
+                                Text(
+                                  service.rating.toStringAsFixed(1),
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.navy),
                                 ),
-                              ),
-                              const SizedBox(width: 3),
-                              const Text(
-                                '(336)',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textHint,
-                                ),
-                              ),
+                                const SizedBox(width: 3),
+                                Text('(${service.reviewCount})', style: const TextStyle(fontSize: 11, color: AppColors.textHint)),
+                              ],
                               if (kShowServiceDuration && service.durationMinutes > 0) ...[
-                                const SizedBox(width: 8),
-                                const Text('•',
-                                    style: TextStyle(
-                                        color: AppColors.textHint, fontSize: 11.5)),
-                                const SizedBox(width: 8),
+                                if (service.hasReviews) ...const [
+                                  SizedBox(width: 8),
+                                  Text('•', style: TextStyle(color: AppColors.textHint, fontSize: 11.5)),
+                                  SizedBox(width: 8),
+                                ],
                                 Text(
                                   '${service.durationMinutes} mins',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textSecondary,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
                                 ),
                               ],
                             ],
                           ),
-                        ],
 
                         const SizedBox(height: 6),
 

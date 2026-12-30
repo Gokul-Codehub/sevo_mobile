@@ -284,7 +284,7 @@ class _NavActionButtonState extends State<NavActionButton> {
                         Text(
                           widget.label,
                           maxLines: 1,
-                          style: TextStyle(color: on, fontSize: 9.5, height: 1.25, fontWeight: FontWeight.w800, letterSpacing: -0.1),
+                          style: TextStyle(color: on, fontSize: 10, height: 1.25, fontWeight: FontWeight.w800, letterSpacing: -0.1),
                         ),
                     ],
                   ),

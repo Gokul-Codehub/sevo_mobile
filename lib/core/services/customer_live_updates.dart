@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -35,6 +34,9 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
   int _attempts = 0;
   bool _disposed = false;
   bool _everConnected = false;
+
+  /// The server's channel is open right now: changes arrive by themselves, so the screens may check less often.
+  static bool connected = false;
 
   void start() {
     if (_disposed) return;
@@ -84,6 +86,7 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
         case 'hello':
           // Connected: after a RE-connect, catch up on anything that changed while we were away.
           _attempts = 0;
+          connected = true;
           if (_everConnected) _refreshAll();
           _everConnected = true;
         case 'order_updated':
@@ -122,6 +125,7 @@ class CustomerLiveUpdates with WidgetsBindingObserver {
   }
 
   void _close() {
+    connected = false;
     _heartbeat?.cancel();
     _heartbeat = null;
     _sub?.cancel();
@@ -161,3 +165,23 @@ final customerLiveUpdatesProvider = Provider<CustomerLiveUpdates?>((ref) {
   ref.onDispose(live.dispose);
   return live;
 });
+
+/// Paces a screen's own checks for changes. While the live channel is open they are only a safety net, one in
+/// [whileLive] (some vendor-side changes do not come through the channel); without it, or when it drops, every tick
+/// checks again. Nothing is checked while the app is in the background: coming back refreshes at once.
+class LivePollPace {
+  LivePollPace({this.whileLive = const Duration(seconds: 15)});
+
+  final Duration whileLive;
+  DateTime? _last;
+
+  bool due({bool? live, DateTime? now, AppLifecycleState? lifecycle}) {
+    final state = lifecycle ?? WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed && state != AppLifecycleState.inactive) return false;
+    final t = now ?? DateTime.now();
+    final last = _last;
+    if ((live ?? CustomerLiveUpdates.connected) && last != null && t.difference(last) < whileLive) return false;
+    _last = t;
+    return true;
+  }
+}

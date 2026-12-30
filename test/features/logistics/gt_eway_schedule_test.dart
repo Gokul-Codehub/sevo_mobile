@@ -1,6 +1,5 @@
 import 'package:calservices_customer/features/logistics/domain/gt_models.dart';
 import 'package:calservices_customer/features/logistics/domain/gt_providers.dart';
-import 'package:calservices_customer/features/logistics/domain/logistics_providers.dart';
 import 'package:calservices_customer/features/logistics/presentation/widgets/gt_extras_section.dart';
 import 'package:calservices_customer/features/logistics/presentation/widgets/gt_compliance.dart';
 import 'package:flutter/material.dart';

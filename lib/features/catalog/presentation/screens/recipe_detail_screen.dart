@@ -70,7 +70,7 @@ class RecipeDetailScreen extends ConsumerWidget {
               tooltip: 'Share',
               icon: const Icon(Icons.share_outlined, size: 20, color: AppColors.textPrimary),
               onPressed: () => Share.share(
-                'Check out this ${recipe.title} recipe on SevoNiq: https://sevo.co.in/marketplace/recipe/${recipe.slug.isNotEmpty ? recipe.slug : recipe.id}',
+                'Check out this ${recipe.title} recipe on SEVONIQ: https://sevo.co.in/marketplace/recipe/${recipe.slug.isNotEmpty ? recipe.slug : recipe.id}',
               ),
             ),
           Padding(
@@ -461,7 +461,7 @@ class _Metric extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(fontSize: 9.5, letterSpacing: 0.6, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                  style: const TextStyle(fontSize: 10, letterSpacing: 0.6, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 2),
                 Text(

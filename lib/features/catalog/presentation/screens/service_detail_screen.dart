@@ -220,7 +220,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                   // Updated 2026-09-23: domain moved to sevo.co.in (see
                   // config/env.dart's Env.mediaBaseUrl).
                   Share.share(
-                    'Check out ${service.title} on CalServices: https://sevo.co.in/services/${service.slug}',
+                    'Check out ${service.title} on SEVONIQ: https://sevo.co.in/services/${service.slug}',
                   );
                 },
               ),
@@ -1231,7 +1231,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                         customBorder: const CircleBorder(),
                         onTap: () {
                           Share.share(
-                            'Check out ${service.title} on CalServices: https://sevo.co.in/services/${service.slug}',
+                            'Check out ${service.title} on SEVONIQ: https://sevo.co.in/services/${service.slug}',
                           );
                         },
                         child: Container(

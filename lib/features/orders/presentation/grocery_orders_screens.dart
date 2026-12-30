@@ -5,6 +5,7 @@ import '../../booking/presentation/widgets/book_again_actions.dart';
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../../core/services/customer_live_updates.dart' show LivePollPace;
 import '../../../core/storage/app_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +28,7 @@ import '../../tracking/domain/tracking_models.dart';
 import '../../tracking/presentation/widgets/order_live_map.dart';
 import 'order_invoices_card.dart';
 import 'order_payment_card.dart';
+import 'payment_badge.dart';
 import 'order_returns.dart';
 import '../../prebooking/data/prebooking_models.dart';
 import '../../catalog/data/marketplace_catalog_repository.dart' show marketplaceProductDetailProvider;
@@ -113,6 +115,7 @@ class GroceryOrdersScreen extends ConsumerStatefulWidget {
 
 class _GroceryOrdersScreenState extends ConsumerState<GroceryOrdersScreen> with WidgetsBindingObserver {
   Timer? _poll;
+  final _pace = LivePollPace();
 
   @override
   void initState() {
@@ -121,6 +124,7 @@ class _GroceryOrdersScreenState extends ConsumerState<GroceryOrdersScreen> with 
     // QA GAVM06: order progress only moved after a manual refresh. Re-read the list quietly (the old list stays on
     // screen) every 10 s while any order is still in flight.
     _poll = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || !_pace.due()) return;
       final all = ref.read(groceryOrdersProvider).valueOrNull;
       // Never restart a load that is still running (a slow server would otherwise never finish).
       if (mounted && !ref.read(groceryOrdersProvider).isLoading && (all == null || all.any((o) => o.isActive))) {
@@ -266,15 +270,16 @@ class _OrderCardState extends ConsumerState<OrderCard> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(color: const Color(0xFFEFF2F6), borderRadius: BorderRadius.circular(6)),
-              child: Text(o.isTakeaway ? 'TAKE AWAY' : 'GROCERY', style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+              child: Text(o.isTakeaway ? 'TAKE AWAY' : 'GROCERY', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
             ),
             if (ref.watch(preBookedOrderNumbersProvider).contains(o.orderNumber)) ...[
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(6)),
-                child: const Text('PRE-ORDER', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
+                child: const Text('PRE-ORDER', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _green)),
               ),
             ],
+            PaymentBadge(orderPaymentState(o)),
               ]),
             ),
             const SizedBox(width: 8),
@@ -398,22 +403,31 @@ class GroceryOrderDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<GroceryOrderDetailScreen> createState() => _GroceryOrderDetailScreenState();
 }
 
-class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScreen> {
+class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScreen> with WidgetsBindingObserver {
   Timer? _poll;
+  final _pace = LivePollPace();
   bool _cancelling = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Statuses move on their own (seller packs, rider picks up), so keep the page fresh while the order is active.
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_pace.due()) return;
       final o = ref.read(groceryOrderProvider(widget.orderNumber)).valueOrNull;
       if (mounted && (o == null || o.isActive)) ref.invalidate(groceryOrderProvider(widget.orderNumber));
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) ref.invalidate(groceryOrderProvider(widget.orderNumber));
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     super.dispose();
   }
@@ -475,7 +489,10 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
                   const SizedBox(height: 12),
                   if (o.isTakeaway && o.stage != OrderStage.cancelled) _TakeawayCard(order: o),
                   // Cash order: Cash or Online. Near the top, because the customer may need it with the rider at the door.
-                  if (o.canPayOnline) OrderPaymentChoiceCard(order: o),
+                  if (o.riderLink != null)
+                    RiderPaymentLinkCard(link: o.riderLink!)
+                  else if (o.canPayOnline)
+                    OrderPaymentChoiceCard(order: o),
                   if (o.showOtp) _OtpCard(otp: o.deliveryOtp!),
                   // Instant (FAST) orders now carry live tracking from the moment a delivery partner is assigned (heading to the
                   // store), not only once the order is out for delivery. The server only sends a rider when tracking is allowed.
@@ -696,7 +713,7 @@ class _TakeawayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = order;
     final loc = o.pickupLocation;
-    final name = (loc?.name ?? '').isNotEmpty ? loc!.name : (o.warehouseName.isNotEmpty ? o.warehouseName : 'SevoNiq warehouse');
+    final name = (loc?.name ?? '').isNotEmpty ? loc!.name : (o.warehouseName.isNotEmpty ? o.warehouseName : 'SEVONIQ warehouse');
     final address = loc?.address ?? '';
     return _Card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1158,7 +1175,7 @@ class _PaymentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = order;
-    final method = o.isCod ? (o.isTakeaway ? 'Cash on Pickup' : 'Cash on Delivery') : (o.paymentMethod.isEmpty ? 'Online payment' : o.paymentMethod);
+    final method = o.isCod ? (o.isTakeaway ? 'Cash on Pickup' : 'Cash on Delivery') : (const {'', 'ONLINE', 'RAZORPAY', 'PAYTM'}.contains(o.paymentMethod.toUpperCase()) ? 'Online payment' : o.paymentMethod);
     return _InfoCard(
       icon: Icons.payments_outlined,
       title: 'Payment method',
@@ -1272,13 +1289,14 @@ class PreBookingCard extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(color: const Color(0xFFEFF2F6), borderRadius: BorderRadius.circular(6)),
-                    child: const Text('GROCERY', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+                    child: const Text('GROCERY', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(6)),
-                    child: const Text('PRE-ORDER', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _green)),
+                    child: const Text('PRE-ORDER', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _green)),
                   ),
+                  PaymentBadge(preBookingPaymentState(b, order)),
                 ]),
               ),
               const SizedBox(width: 8),
@@ -1366,6 +1384,7 @@ class PreBookingDetailScreen extends ConsumerStatefulWidget {
 class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen> {
   String get orderNumber => widget.orderNumber;
   Timer? _poll;
+  final _pace = LivePollPace();
   bool _cancelling = false;
 
   @override
@@ -1373,7 +1392,7 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
     super.initState();
     // The vendor accepts / schedules it: re-read quietly every 5 s (and the linked order every 5 s once it exists).
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted) return;
+      if (!mounted || !_pace.due()) return;
       final list = ref.read(myPreBookingsProvider);
       final b = list.valueOrNull?.where((x) => x.orderNumber == orderNumber).firstOrNull;
       if ((b == null || b.isActive || !(b.fulfilledOrderNumber ?? '').isNotEmpty) && !list.isLoading) ref.invalidate(myPreBookingsProvider);
@@ -1435,14 +1454,6 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
     const StageInfo(OrderStage.confirmed, 'Pre-order placed', 'Waiting for our team to approve it', Icons.event_note_outlined),
     const StageInfo(OrderStage.confirmed, 'Pre-order accepted', 'We will arrange your items for the day you chose', Icons.verified_outlined),
     ...kOrderStages,
-  ];
-
-  // (kept for reference of the server statuses)
-  static const _stepsInfo = <(String, String, String, IconData)>[
-    ('BOOKED', 'Booking placed', 'Waiting for our team to review it', Icons.event_note_outlined),
-    ('ACCEPTED', 'Booking accepted', 'We will arrange your items for the day you chose', Icons.verified_outlined),
-    ('MOVED_TO_SLOT', 'Scheduled for delivery', 'Your delivery slot is locked in', Icons.schedule_outlined),
-    ('FULFILLED', 'Delivered', 'Your pre-order has been delivered', Icons.home_outlined),
   ];
 
   @override

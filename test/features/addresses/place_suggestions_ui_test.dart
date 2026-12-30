@@ -1,6 +1,5 @@
 import 'package:calservices_customer/core/errors/api_error.dart';
 import 'package:calservices_customer/core/network/api_client.dart';
-import 'package:calservices_customer/features/addresses/domain/place_search.dart';
 import 'package:calservices_customer/features/addresses/presentation/screens/guest_location_picker_screen.dart';
 import 'package:calservices_customer/features/addresses/presentation/widgets/place_suggestions_panel.dart';
 import 'package:calservices_customer/features/coverage/data/coverage_repository.dart';

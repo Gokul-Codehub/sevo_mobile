@@ -27,7 +27,6 @@ import '../../../../shared/theme/color_contrast.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/banner_media.dart';
 import '../../../../shared/widgets/common_widgets.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../shared/widgets/sevo_logo.dart';
 import '../../../../shared/navigation/admin_link_resolver.dart';
 import '../../../addresses/presentation/widgets/location_sheet.dart';
@@ -67,14 +66,6 @@ part 'home_screen_part4.dart';
 /// Set to false to restore the old fallback sections.
 const bool _kHomeContentFromStudioOnly = true;
 
-
-/// Awaits [future] but swallows any error — used by Home's pull-to-refresh
-/// (see `onRefresh` in `_HomeScreenState.build`) so one section failing to
-/// refresh (e.g. a network blip on the coupons call) never stops the
-/// `RefreshIndicator` from completing or blocks the other sections' own
-/// refreshed data from showing.
-Future<void> _refreshIgnoringErrors(Future<dynamic> future) =>
-    future.then((_) {}, onError: (_) {});
 
 /// Which [HomeFlowMode] a quick-access card represents, if any — matches
 /// [_quickAccessFallbackIcon]/[_quickAccessFallbackColor]'s existing
@@ -420,13 +411,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final groceryQuickAccessCategory = liveCategories
         .where((c) => c.flowType == CatalogFlowType.grocery)
         .firstOrNull;
-    // Fixed 2026-09-19: strict `== serviceBooking` silently dropped Goods &
-    // Transport the moment CatalogFlowType.logistics was added as its own
-    // value — this is meant to mean "a non-grocery category", not
-    // specifically "a serviceBooking category".
-    final serviceQuickAccessCategory = liveCategories
-        .where((c) => c.flowType != CatalogFlowType.grocery && c.isActive)
-        .firstOrNull;
     // Fixed 2026-09-18 per explicit request ("Top cards 'Groceries' and
     // 'Services' could be editable like add new, delete and make text also
     // editable from admin panel"): the fixed groceryTopCard/serviceTopCard
@@ -522,9 +506,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       extra: groceryQuickAccessCategory),
                 ))
             .toList()
-        // Fixed 2026-09-19: same non-grocery fix as serviceQuickAccessCategory
-        // above — Goods & Transport must still appear in this Services-mode
-        // category strip.
+        // Every category that is not grocery, so Goods & Transport also shows in this Services-mode strip.
         : (liveCategories
                 .where((c) =>
                     c.isActive && c.flowType != CatalogFlowType.grocery)
@@ -751,7 +733,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   Text(
                                     'DELIVERING TO',
                                     style: TextStyle(
-                                      fontSize: 9.5,
+                                      fontSize: 10,
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 0.6,
                                       color: flowTheme.headerAccentText,

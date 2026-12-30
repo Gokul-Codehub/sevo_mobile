@@ -6,7 +6,6 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/date_utils.dart';
 import '../../../catalog/domain/catalog_models.dart';
 import '../../domain/booking_models.dart';
-import '../../domain/booking_status.dart';
 import '../../domain/grocery_fee_split.dart';
 
 const _green = AppColors.swatch1B7F4B;
@@ -102,14 +101,13 @@ class GroceryOrderStatusView extends StatelessWidget {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.child, this.margin = const EdgeInsets.only(bottom: 12)});
+  const _Card({required this.child});
   final Widget child;
-  final EdgeInsets margin;
 
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
-        margin: margin,
+        margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,

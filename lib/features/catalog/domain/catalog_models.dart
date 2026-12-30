@@ -355,7 +355,7 @@ class ServiceItem extends Equatable {
     this.shortDescription,
     this.description,
     this.durationMinutes = 60,
-    this.rating = 4.8,
+    this.rating = 0,
     this.reviewCount = 0,
     this.categoryId,
     this.categoryName,
@@ -834,7 +834,7 @@ class ServiceItem extends Equatable {
         json['duration']?.toString(),
         json['duration_minutes'],
       ),
-      rating: parseDoubleOrNull(json['rating']) ?? 4.8,
+      rating: parseDoubleOrNull(json['rating']) ?? 0, // no rating from the server = none shown, never a made-up one
       reviewCount: parseInt(json['review_count']),
       categoryId: categoryId,
       categoryName: json['category_name']?.toString() ??

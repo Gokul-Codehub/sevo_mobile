@@ -329,7 +329,7 @@ class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
               text: 'Privacy Policy',
               style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.navy, decoration: TextDecoration.underline),
               recognizer: TapGestureRecognizer()
-                ..onTap = () => launchUrl(Uri.parse(Env.privacyPolicyUrl), mode: LaunchMode.externalApplication),
+                ..onTap = () => launchUrl(Uri.parse(Env.privacyPolicyUrl), mode: LaunchMode.inAppBrowserView),
             ),
           ],
         ),

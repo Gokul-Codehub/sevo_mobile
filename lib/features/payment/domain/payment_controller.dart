@@ -135,7 +135,7 @@ class PaymentController extends Notifier<PaymentState> {
     final options = {
       'key': order.keyId,
       'amount': order.amountInPaise,
-      'name': 'SevoNiq',
+      'name': 'SEVONIQ',
       'description': 'Booking #${booking.requestId}',
       'order_id': order.orderId,
       'prefill': {
@@ -147,7 +147,7 @@ class PaymentController extends Notifier<PaymentState> {
           'name': currentUser.name!,
       },
       'theme': {
-        'color': '#0D253A', // SevoNiq services navy (grocery orders use their own green checkout)
+        'color': '#0D253A', // SEVONIQ services navy (grocery orders use their own green checkout)
       },
       'retry': {'enabled': true, 'max_count': 3},
     };

@@ -14,7 +14,6 @@ import '../../../../core/push/push_manager.dart' show pushRepositoryProvider;
 import '../../../../core/utils/external_link.dart';
 import '../../../../core/navigation/safe_back.dart';
 import '../../../../shared/utils/date_utils.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../shared/utils/app_toast.dart';
 
 /// The customer's notification inbox (opened from the bell on Home).

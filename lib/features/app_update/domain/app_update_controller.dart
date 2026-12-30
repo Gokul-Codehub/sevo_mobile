@@ -252,7 +252,7 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
       state = state.copyWith(
         playUnavailable: true,
         message: StoreInfo.isIos
-            ? 'Open the App Store to update SevoNiq.'
+            ? 'Open the App Store to update SEVONIQ.'
             : 'The Google Play update service is not available on this device. Open the Play Store to update.',
       );
       return;
@@ -262,7 +262,7 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
       state = state.copyWith(
         playUnavailable: true,
         message: 'The required version is not available for your device on ${StoreInfo.longName} yet. '
-            'Please try again later or contact SevoNiq support.',
+            'Please try again later or contact SEVONIQ support.',
       );
       return;
     }
@@ -279,7 +279,7 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
         // Not "done" yet - confirm against the real installed build.
         await _recheckInstalled();
       case PlayUpdateOutcome.userDenied:
-        state = state.copyWith(message: 'This update is required to keep using SevoNiq. Please tap Update Now to continue.');
+        state = state.copyWith(message: 'This update is required to keep using SEVONIQ. Please tap Update Now to continue.');
       case PlayUpdateOutcome.failed:
         state = state.copyWith(
           playUnavailable: true,
@@ -371,11 +371,11 @@ class AppUpdateController extends StateNotifier<AppUpdateState> {
     // iPhone with no App Store link set by the admin: look the app up by its bundle id.
     if (uri == null && StoreInfo.isIos && installed != null) uri = await _lookupIosStore(installed.packageName);
     if (uri == null) {
-      state = state.copyWith(message: 'The store link is not available. Please contact SevoNiq support.');
+      state = state.copyWith(message: 'The store link is not available. Please contact SEVONIQ support.');
       return false;
     }
     final ok = await _openUrl(uri);
-    if (!ok) state = state.copyWith(message: 'Could not open the ${StoreInfo.shortName}. Please open it manually and update SevoNiq.');
+    if (!ok) state = state.copyWith(message: 'Could not open the ${StoreInfo.shortName}. Please open it manually and update SEVONIQ.');
     return ok;
   }
 }

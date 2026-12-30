@@ -363,6 +363,21 @@ class RiderInfo {
   final bool live;
 }
 
+/// The payment link the delivery partner opened at the door. [url] is null while it is still being made.
+class RiderPaymentLink {
+  const RiderPaymentLink({required this.amount, this.url});
+  final double amount;
+  final Uri? url;
+
+  static RiderPaymentLink? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final amount = _d(raw['amount']);
+    if (amount == null) return null;
+    final url = Uri.tryParse((raw['url'] ?? '').toString());
+    return RiderPaymentLink(amount: amount, url: url != null && url.isScheme('https') && url.host.isNotEmpty ? url : null);
+  }
+}
+
 class GroceryOrder {
   const GroceryOrder({
     required this.orderNumber,
@@ -397,7 +412,17 @@ class GroceryOrder {
     this.refundProcessedAt,
     this.canPayOnline = false,
     this.onlineAmount,
+    this.riderLink,
+    this.canReplace = false,
+    this.canClaim = false,
   });
+
+  /// The delivery partner opened a payment link for this cash order. Then that link is the way to pay online.
+  final RiderPaymentLink? riderLink;
+
+  /// Returns: the server also offers a replacement / a product claim with photos (`return_options`).
+  final bool canReplace;
+  final bool canClaim;
 
   /// Cash order that the server still lets the customer pay online (`cod_payment`), and how much that would be.
   final bool canPayOnline;
@@ -526,6 +551,9 @@ class GroceryOrder {
       refundProcessedAt: _t(raw['refund_completed_at'] ?? raw['refund_processed_at']),
       canPayOnline: raw['cod_payment'] is Map && (raw['cod_payment'] as Map)['can_pay_online'] == true,
       onlineAmount: raw['cod_payment'] is Map ? _d((raw['cod_payment'] as Map)['amount']) : null,
+      riderLink: raw['cod_payment'] is Map ? RiderPaymentLink.tryParse((raw['cod_payment'] as Map)['rider_link']) : null,
+      canReplace: raw['return_options'] is Map && (raw['return_options'] as Map)['replacement'] == true,
+      canClaim: raw['return_options'] is Map && (raw['return_options'] as Map)['claims'] == true,
     );
   }
 }

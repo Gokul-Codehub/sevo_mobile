@@ -264,7 +264,7 @@ class _Badge extends StatelessWidget {
         text,
         maxLines: 1,
         style: TextStyle(
-          fontSize: 8.5,
+          fontSize: 10,
           height: 1.2,
           fontWeight: FontWeight.w800,
           color: ThemeData.estimateBrightnessForColor(bg) == Brightness.dark ? Colors.white : const Color(0xFF1A1A1A),

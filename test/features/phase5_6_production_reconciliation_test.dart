@@ -1,15 +1,12 @@
 import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:calservices_customer/core/errors/api_error.dart';
 import 'package:calservices_customer/core/network/api_client.dart';
-import 'package:calservices_customer/core/utils/image_url_helper.dart';
 import 'package:calservices_customer/features/booking/data/booking_repository.dart';
 import 'package:calservices_customer/features/booking/domain/booking_models.dart';
 import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
-import 'package:calservices_customer/shared/widgets/app_remote_image.dart';
 
 class _FakeApiClient extends ApiClient {
   _FakeApiClient({required this.handler}) : super.withDio(Dio());

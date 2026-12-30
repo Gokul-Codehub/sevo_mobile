@@ -212,6 +212,17 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  /// Saves only the mobile number (a customer who signed in with an email and is about to book). Null = saved.
+  Future<String?> saveMobileNumber(String phone) async {
+    switch (await _repo.updateProfile(phone: phone)) {
+      case Success(:final data):
+        state = AuthAuthenticated(user: data);
+        return null;
+      case Failure(:final error):
+        return error.message;
+    }
+  }
+
   // ── Update Avatar ─────────────────────────────────────────────────────────
   /// Uploads a new profile photo from a local file path. Returns null error
   /// on success, error message on failure — same contract as completeProfile.

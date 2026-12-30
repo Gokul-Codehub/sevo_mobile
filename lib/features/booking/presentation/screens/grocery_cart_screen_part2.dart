@@ -6,27 +6,17 @@ class _SlotChip extends StatelessWidget {
   const _SlotChip({
     required this.label,
     required this.isSelected,
-    this.isDisabled = false,
     this.onTap,
   });
 
   final String label;
   final bool isSelected;
-  final bool isDisabled;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final background = isDisabled
-        ? AppColors.surfaceVariant
-        : isSelected
-            ? AppColors.groceryGreen
-            : Colors.white;
-    final foreground = isDisabled
-        ? AppColors.textSecondary
-        : isSelected
-            ? Colors.white
-            : AppColors.textPrimary;
+    final background = isSelected ? AppColors.groceryGreen : Colors.white;
+    final foreground = isSelected ? Colors.white : AppColors.textPrimary;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(22),
@@ -38,8 +28,8 @@ class _SlotChip extends StatelessWidget {
           color: background,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color: isSelected && !isDisabled ? AppColors.groceryGreen : AppColors.border,
-            width: isSelected && !isDisabled ? 1.4 : 1,
+            color: isSelected ? AppColors.groceryGreen : AppColors.border,
+            width: isSelected ? 1.4 : 1,
           ),
         ),
         child: Text(
@@ -49,7 +39,6 @@ class _SlotChip extends StatelessWidget {
             fontSize: 11,
             fontWeight: FontWeight.w800,
             color: foreground,
-            decoration: isDisabled ? TextDecoration.lineThrough : null,
           ),
         ),
       ),

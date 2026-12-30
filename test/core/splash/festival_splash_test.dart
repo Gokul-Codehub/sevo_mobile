@@ -148,7 +148,7 @@ void main() {
     }
 
     testWidgets('stays two seconds, shows the greeting, then opens Home', (tester) async {
-      final events = await show(tester, 'assets/images/app_icon.png');
+      final events = await show(tester, 'assets/images/sevoniq_logo.png');
       await tester.pump(const Duration(milliseconds: 1500));
       expect(find.text('Happy Pongal'), findsOneWidget);
       expect(events, isEmpty);
@@ -158,7 +158,7 @@ void main() {
     });
 
     testWidgets('waits for the start-up work', (tester) async {
-      final events = await show(tester, 'assets/images/app_icon.png', work: const Duration(seconds: 3));
+      final events = await show(tester, 'assets/images/sevoniq_logo.png', work: const Duration(seconds: 3));
       await tester.pump(const Duration(milliseconds: 2500));
       await tester.pump();
       expect(events, isEmpty);

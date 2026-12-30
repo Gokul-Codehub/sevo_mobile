@@ -1,3 +1,4 @@
+import '../../../auth/presentation/widgets/ask_mobile_number.dart';
 import '../../../auth/domain/auth_return.dart';
 import 'dart:math' as math;
 
@@ -41,7 +42,6 @@ import '../widgets/gt_extras_section.dart';
 import '../widgets/gt_slot_picker.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
-import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../core/navigation/safe_back.dart';
 import '../../../../shared/utils/focus_first_error.dart';
 
@@ -837,8 +837,6 @@ class _GoodsTransportBookingScreenState
         : ref.read(selectedBookingDateProvider);
     final selectedSlot = ref.read(selectedTimeSlotProvider) ??
         (isPtlTrip || scheduled ? _kFlexibleSlot : _kImmediateSlot);
-    final currentUser = ref.read(currentUserProvider);
-
     final isAuthenticated = ref.read(isUserAuthenticatedProvider);
     if (!isAuthenticated) {
       requireLogin(context, ref);
@@ -904,6 +902,9 @@ class _GoodsTransportBookingScreenState
       _warn(_declaredValueMessage);
       return;
     }
+
+    if (await ensureMobileNumber(context, ref) == null || !mounted) return;
+    final currentUser = ref.read(currentUserProvider);
     final complianceProblem = _complianceProblem;
     if (complianceProblem != null) {
       _warn(complianceProblem);

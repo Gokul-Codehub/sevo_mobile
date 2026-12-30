@@ -169,4 +169,46 @@ void main() {
     await tester.pump(const Duration(seconds: 6)); // the message goes away by itself
     await tester.pump(const Duration(seconds: 1));
   });
+
+  group("the delivery partner's payment link", () {
+    GroceryOrder withLink(Object? link) => GroceryOrder.tryParse({
+          'order_number': 'MKT1',
+          'status': 'OUT_FOR_DELIVERY',
+          'total_amount': '450.00',
+          'payment_method': 'COD',
+          'payment_status': 'PENDING',
+          'cod_payment': {'can_pay_online': false, 'amount': '', 'rider_link': link},
+        })!;
+
+    test('read from the order; only a secure link can be opened', () {
+      expect(withLink({'url': 'https://rzp.io/i/x', 'amount': '450.00'}).riderLink!.url, Uri.parse('https://rzp.io/i/x'));
+      expect(withLink({'url': '', 'amount': '450.00'}).riderLink!.url, isNull); // still being made
+      expect(withLink({'url': 'http://bad.test', 'amount': '450.00'}).riderLink!.url, isNull);
+      expect(withLink(null).riderLink, isNull);
+    });
+
+    testWidgets('one button opens it', (tester) async {
+      final opened = <Uri>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: RiderPaymentLinkCard(
+            link: withLink({'url': 'https://rzp.io/i/x', 'amount': '450.00'}).riderLink!,
+            open: (u) async {
+              opened.add(u);
+              return true;
+            },
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Pay ₹450 online'));
+      await tester.pump();
+      expect(opened, [Uri.parse('https://rzp.io/i/x')]);
+    });
+
+    testWidgets('no button while it is still being made', (tester) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: RiderPaymentLinkCard(link: withLink({'url': '', 'amount': '450.00'}).riderLink!))));
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.textContaining('being made'), findsOneWidget);
+    });
+  });
 }

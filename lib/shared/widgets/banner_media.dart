@@ -365,7 +365,7 @@ class _BannerMediaState extends State<BannerMedia> with WidgetsBindingObserver {
                       fit: widget.fit,
                       clipBehavior: Clip.hardEdge,
                       child: SizedBox(
-                        width: controller!.value.size.width,
+                        width: controller.value.size.width,
                         height: controller.value.size.height,
                         child: VideoPlayer(controller),
                       ),
