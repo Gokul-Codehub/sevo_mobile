@@ -581,8 +581,11 @@ class _BookingListView extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - MediaQuery.paddingOf(context).bottom).clamp(0.0, double.infinity),
+              ),
               child: _emptyView(context),
             ),
           ),

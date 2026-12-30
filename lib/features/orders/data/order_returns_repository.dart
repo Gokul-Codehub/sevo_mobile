@@ -89,7 +89,11 @@ class ReturnRequest {
     this.trackingStatus = '',
     this.timeline = const [],
     this.pickup,
+    this.canCancel = false,
   });
+
+  /// The server's answer: true until the items are collected.
+  final bool canCancel;
 
   /// Server's plain-words progress (e.g. "Items checked - refund being processed"), its step list and pickup details.
   final String trackingLabel;
@@ -141,6 +145,7 @@ class ReturnRequest {
           for (final e in raw['timeline'] as List) ?ReturnStep.tryParse(e),
       ],
       pickup: ReturnPickup.tryParse(raw['pickup']),
+      canCancel: raw['can_cancel'] == true,
     );
   }
 }
@@ -189,6 +194,19 @@ class OrderReturnsRepository {
         final list = data is List ? data : const [];
         return [for (final r in list) ?ReturnRequest.tryParse(r)];
       });
+    } on Exception catch (e) {
+      return Failure(_err(e));
+    }
+  }
+
+  /// Cancels the customer's own return (`POST /api/orders/marketplace/returns/<n>/action/`). Repeating it is harmless.
+  Future<Result<ReturnRequest>> cancel(String returnNumber, {String reason = ''}) async {
+    try {
+      final response = await api.post(
+        '/orders/marketplace/returns/$returnNumber/action/',
+        data: {'action': 'CANCELLED', 'cancellation_reason': reason},
+      );
+      return ResponseNormalizer.extract(response, (data) => ReturnRequest.tryParse(data) ?? (throw const ParseError()));
     } on Exception catch (e) {
       return Failure(_err(e));
     }

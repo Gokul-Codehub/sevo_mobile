@@ -228,6 +228,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: ListView.separated(
+                    padding: EdgeInsets.zero,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: filteredFaqs.length,

@@ -11,6 +11,7 @@ import '../../../../shared/widgets/cart_pill_bar.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../../../shared/widgets/listing_skeleton.dart';
+import '../../../../shared/widgets/slow_load_gate.dart';
 import '../../../booking/domain/booking_models.dart';
 import '../../../booking/domain/cart_notifier.dart';
 import '../../../ac_inspection/data/ac_inspection_repository.dart';
@@ -20,6 +21,7 @@ import '../../domain/catalog_providers.dart';
 import '../widgets/category_popup_sheet.dart';
 import '../widgets/product_card.dart';
 import '../widgets/service_card.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 /// Entry card for the AC Inspection & Diagnostic Visit (admin-driven fee/text).
 class _AcInspectionBanner extends ConsumerWidget {
@@ -617,7 +619,7 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
           width: 82,
           color: Colors.white,
           child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.only(top: 8, bottom: 8 + MediaQuery.paddingOf(context).bottom),
             children: [
               // "All" shows the category's own picture (e.g. the carpenter
               // photo) instead of a generic grid glyph; the glyph is only the
@@ -801,7 +803,12 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
     // cart bar as plain widgets in a Column removes the second Scaffold
     // (and its FAB slot) entirely — AppBar works standalone; it only needs
     // a Navigator (for the back button), not a Scaffold.
-    return Container(
+    // Room below the last item: the navigation bar, plus the cart pill while it shows.
+    final endSpace = MediaQuery.paddingOf(context).bottom + (cartBar == null ? 0 : CartPillBar.height);
+    return FloatingBarStack(
+      bar: cartBar,
+      barHeight: CartPillBar.height,
+      child: Container(
       color: AppColors.background,
       child: Column(
         children: [
@@ -852,11 +859,13 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
         // Grocery categories show their own rail once loaded, so the skeleton
         // draws one; service categories get their rail from _withServiceRail
         // around this body, so the skeleton must not add a second.
-        loading: () => IllustrationThenSkeleton(
+        loading: () => SlowLoadGate(
+          embedded: true,
           skeleton: ListingSkeleton(
             grid: isGroceryCategory,
             showRail: isGroceryCategory,
           ),
+          onRetry: () => ref.invalidate(categoryServicesProvider(servicesParam)),
         ),
         error: (err, st) => Padding(
           padding: const EdgeInsets.all(20),
@@ -1034,7 +1043,7 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
               },
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.paddingOf(context).bottom),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + endSpace),
                 children: [
                   // AC / Plumbing / Electrical: the web's "Inspection & Diagnostic Visit".
                   if (InspectionCategory.fromCategorySlug(categorySlug) case final inspectionCategory?)
@@ -1066,7 +1075,7 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
                   width: 78,
                   color: Colors.white,
                   child: ListView(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    padding: EdgeInsets.only(top: 8, bottom: 8 + endSpace),
                     children: [
                       _VerticalDepartmentTile(
                         label: 'All',
@@ -1112,7 +1121,7 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
                 ),
               Expanded(
                 child: ListView(
-                  padding: EdgeInsets.fromLTRB(12, 12, 12, 16 + MediaQuery.paddingOf(context).bottom),
+                  padding: EdgeInsets.fromLTRB(12, 12, 12, 16 + endSpace),
                   children: [
                     if (selectedProductGroup != null && selectedProductGroup.hasSubcategoryBreakdown) ...[
                       SingleChildScrollView(
@@ -1164,9 +1173,9 @@ class _CategoryDetailScreenState extends ConsumerState<CategoryDetailScreen> {
         },
             )),
           ),
-          ?cartBar,
         ],
       ),
+    ),
     );
   }
 }

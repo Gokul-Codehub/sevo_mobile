@@ -12,6 +12,7 @@ import '../../../booking/domain/marketplace_cart.dart' show sellerProductIdOf;
 import '../../../booking/presentation/screens/cart_host_screen.dart' show cartTabProvider;
 import '../../../prebooking/data/prebooking_repository.dart' show preBookProductProvider;
 import '../../../prebooking/domain/prebooking_cart.dart';
+import '../../../prebooking/presentation/more_than_stock.dart';
 import '../../../../shared/widgets/cart_fly.dart' show flyToCart;
 import '../../domain/catalog_models.dart';
 import '../../../../shared/widgets/motion.dart';
@@ -1018,11 +1019,7 @@ class QuickAddControl extends ConsumerWidget {
           ),
           InkWell(
             onTap: atMax
-                ? () => AppToast.show(
-                    context,
-                    'Only ${service.maxQuantity} in stock',
-                    type: AppToastType.error,
-                  )
+                ? () => askForMoreThanStock(context, ref, service)
                 : () {
                     ref
                         .read(cartProvider.notifier)
@@ -1037,7 +1034,7 @@ class QuickAddControl extends ConsumerWidget {
               child: Icon(
                 Icons.add,
                 size: 14,
-                color: atMax ? Colors.white54 : Colors.white,
+                color: atMax && !canPreOrderMore(ref, service) ? Colors.white54 : Colors.white,
               ),
             ),
           ),
@@ -1244,11 +1241,9 @@ class _NotchAddButton extends ConsumerWidget {
               btn(
                 Icons.add,
                 atMax
-                    ? () => AppToast.show(
-                        context,
-                        ov != null ? 'You can book up to $maxQty of one item' : 'Only $maxQty in stock',
-                        type: AppToastType.error,
-                      )
+                    ? () => ov == null
+                        ? askForMoreThanStock(context, ref, service)
+                        : AppToast.show(context, 'You can book up to $maxQty of one item', type: AppToastType.error)
                     : () {
                         if (ov != null) {
                           ov.setQuantity(ref, qty + 1);
@@ -1259,7 +1254,7 @@ class _NotchAddButton extends ConsumerWidget {
                             .updateQuantity(service.id, qty + 1);
                         AppToast.addedToCart(context, service.title, imageUrl: service.imageUrl);
                       },
-                dim: atMax,
+                dim: atMax && (ov != null || !canPreOrderMore(ref, service)),
               ),
             ],
           ),

@@ -1,8 +1,5 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
-import 'branded_loading_screen.dart';
 import 'common_widgets.dart';
 
 /// Blinkit-style loading skeleton for a listing page: the real app bar stays
@@ -106,57 +103,6 @@ class _GridRowSkeleton extends StatelessWidget {
           Expanded(child: cell()),
         ],
       ),
-    );
-  }
-}
-
-/// Blinkit-style loading sequence: the branded illustration + tagline first,
-/// then (if the data is still not here) the page skeleton. Only ever visible
-/// while something is genuinely loading — as soon as the real content builds,
-/// this widget is simply replaced.
-class IllustrationThenSkeleton extends StatefulWidget {
-  const IllustrationThenSkeleton({
-    super.key,
-    required this.skeleton,
-    this.introDuration = const Duration(milliseconds: 1000),
-  });
-
-  final Widget skeleton;
-  final Duration introDuration;
-
-  @override
-  State<IllustrationThenSkeleton> createState() => _IllustrationThenSkeletonState();
-}
-
-class _IllustrationThenSkeletonState extends State<IllustrationThenSkeleton> {
-  bool _showSkeleton = false;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer(widget.introDuration, () {
-      if (mounted) setState(() => _showSkeleton = true);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      child: _showSkeleton
-          ? KeyedSubtree(key: const ValueKey('skeleton'), child: widget.skeleton)
-          : Container(
-              key: const ValueKey('intro'),
-              color: Colors.white,
-              child: const BrandedLoader(),
-            ),
     );
   }
 }

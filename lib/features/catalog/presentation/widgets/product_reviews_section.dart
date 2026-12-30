@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../../core/storage/app_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -50,6 +51,7 @@ class ProductReviewsSection extends ConsumerWidget {
 
   Future<void> _openForm(BuildContext context, WidgetRef ref, {ProductReview? existing}) async {
     final saved = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -155,7 +157,7 @@ class _ReviewTile extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final url in review.photos)
-                  ClipRRect(borderRadius: BorderRadius.circular(8), child: CachedNetworkImage(imageUrl: url, width: 64, height: 64, fit: BoxFit.cover, memCacheWidth: 160, errorWidget: (_, __, ___) => Container(width: 64, height: 64, color: AppColors.surfaceVariant))),
+                  ClipRRect(borderRadius: BorderRadius.circular(8), child: CachedNetworkImage(imageUrl: url, cacheManager: AppCache.pictures, width: 64, height: 64, fit: BoxFit.cover, memCacheWidth: 160, errorWidget: (_, __, ___) => Container(width: 64, height: 64, color: AppColors.surfaceVariant))),
               ]),
             ),
           if (review.createdAt != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(formatDmy(review.createdAt!), style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))),
@@ -250,7 +252,7 @@ class _ReviewFormSheetState extends ConsumerState<ReviewFormSheet> {
   Widget build(BuildContext context) {
     final room = 3 - _keptUrls.length;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom),
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(widget.existing != null ? 'Edit your review' : 'Rate this product', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),

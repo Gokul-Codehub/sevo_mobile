@@ -15,6 +15,7 @@ Future<void> showPaymentProgressDialog(
   BuildContext context,
   ValueListenable<PaymentPhase> phase, {
   required VoidCallback onViewBookings,
+  bool forExistingOrder = false, // paying an order that is already placed: the words differ
 }) {
   return showGeneralDialog<void>(
     context: context,
@@ -25,17 +26,18 @@ Future<void> showPaymentProgressDialog(
     useRootNavigator: true,
     pageBuilder: (ctx, _, __) => PopScope(
       canPop: false,
-      child: Center(child: PaymentProgressCard(phase: phase, onViewBookings: onViewBookings)),
+      child: Center(child: PaymentProgressCard(phase: phase, onViewBookings: onViewBookings, forExistingOrder: forExistingOrder)),
     ),
     transitionBuilder: (ctx, anim, _, child) => FadeTransition(opacity: anim, child: child),
   );
 }
 
 class PaymentProgressCard extends StatelessWidget {
-  const PaymentProgressCard({super.key, required this.phase, required this.onViewBookings});
+  const PaymentProgressCard({super.key, required this.phase, required this.onViewBookings, this.forExistingOrder = false});
 
   final ValueListenable<PaymentPhase> phase;
   final VoidCallback onViewBookings;
+  final bool forExistingOrder;
 
   @override
   Widget build(BuildContext context) {
@@ -55,9 +57,9 @@ class PaymentProgressCard extends StatelessWidget {
           builder: (context, value, _) => AnimatedSwitcher(
             duration: const Duration(milliseconds: 260),
             child: switch (value) {
-              PaymentPhase.success => const _SuccessView(key: ValueKey('success')),
-              PaymentPhase.unconfirmed => _UnconfirmedView(key: const ValueKey('unconfirmed'), onViewBookings: onViewBookings),
-              _ => const _ConfirmingView(key: ValueKey('confirming')),
+              PaymentPhase.success => _SuccessView(key: const ValueKey('success'), existing: forExistingOrder),
+              PaymentPhase.unconfirmed => _UnconfirmedView(key: const ValueKey('unconfirmed'), onViewBookings: onViewBookings, existing: forExistingOrder),
+              _ => _ConfirmingView(key: const ValueKey('confirming'), existing: forExistingOrder),
             },
           ),
         ),
@@ -67,7 +69,8 @@ class PaymentProgressCard extends StatelessWidget {
 }
 
 class _ConfirmingView extends StatelessWidget {
-  const _ConfirmingView({super.key});
+  const _ConfirmingView({super.key, required this.existing});
+  final bool existing;
 
   @override
   Widget build(BuildContext context) {
@@ -86,10 +89,12 @@ class _ConfirmingView extends StatelessWidget {
           style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
         ),
         const SizedBox(height: 10),
-        const Text(
-          "We're waiting for your bank to confirm the payment. Your order will be placed automatically as soon as it does - this can take a few minutes.",
+        Text(
+          existing
+              ? "We're waiting for your bank to confirm the payment. Your order will show as paid as soon as it does."
+              : "We're waiting for your bank to confirm the payment. Your order will be placed automatically as soon as it does - this can take a few minutes.",
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF475569)),
+          style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF475569)),
         ),
         const SizedBox(height: 16),
         Container(
@@ -115,7 +120,8 @@ class _ConfirmingView extends StatelessWidget {
 }
 
 class _SuccessView extends StatelessWidget {
-  const _SuccessView({super.key});
+  const _SuccessView({super.key, required this.existing});
+  final bool existing;
 
   @override
   Widget build(BuildContext context) {
@@ -135,16 +141,16 @@ class _SuccessView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        const Text(
-          'Order placed!',
+        Text(
+          existing ? 'Payment received' : 'Order placed!',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Payment received. We are getting your order ready.',
+        Text(
+          existing ? 'Your order is paid. No cash needed.' : 'Payment received. We are getting your order ready.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF475569)),
+          style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF475569)),
         ),
       ],
     );
@@ -152,7 +158,8 @@ class _SuccessView extends StatelessWidget {
 }
 
 class _UnconfirmedView extends StatelessWidget {
-  const _UnconfirmedView({super.key, required this.onViewBookings});
+  const _UnconfirmedView({super.key, required this.onViewBookings, required this.existing});
+  final bool existing;
 
   final VoidCallback onViewBookings;
 
@@ -174,10 +181,12 @@ class _UnconfirmedView extends StatelessWidget {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
         ),
         const SizedBox(height: 10),
-        const Text(
-          "Your bank hasn't confirmed it yet. If money was deducted, your order will appear in My Bookings shortly. If it can't be placed, the amount is refunded to you.",
+        Text(
+          existing
+              ? "Your bank hasn't confirmed it yet. If money was deducted, this order will show as paid shortly. Please check before paying again."
+              : "Your bank hasn't confirmed it yet. If money was deducted, your order will appear in My Bookings shortly. If it can't be placed, the amount is refunded to you.",
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF475569)),
+          style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF475569)),
         ),
         const SizedBox(height: 20),
         SizedBox(
@@ -189,7 +198,7 @@ class _UnconfirmedView extends StatelessWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             onPressed: onViewBookings,
-            child: const Text('View My Bookings', style: TextStyle(fontWeight: FontWeight.w700)),
+            child: Text(existing ? 'OK' : 'View My Bookings', style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
         ),
       ],

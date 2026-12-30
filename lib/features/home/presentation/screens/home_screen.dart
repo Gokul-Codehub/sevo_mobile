@@ -1,5 +1,6 @@
 import '../../../../shared/utils/address_text.dart';
 import '../../../../core/utils/restart_widget.dart';
+import '../../../../core/loading/load_queue.dart';
 import '../../../../core/refresh/refresh_runner.dart';
 import '../../data/home_studio_repository.dart';
 import '../../../../shared/utils/app_toast.dart';
@@ -49,6 +50,7 @@ import '../../domain/home_flow_mode.dart';
 import '../widgets/grocery_section_layouts.dart';
 import '../widgets/book_again_section.dart';
 import '../widgets/home_studio_block.dart';
+import '../widgets/header_hand_over.dart';
 import '../widgets/home_flow_theme.dart';
 
 part 'home_screen_part1.dart';
@@ -125,10 +127,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  /// Drives the sticky header: 0 while the page's own header (mode cards,
-  /// search bar, categories) is still on screen, easing to 1 as it scrolls
-  /// away — at which point a compact copy of the three is pinned at the top.
-  /// Scrolling back to the top eases it back to 0.
+  /// The page's position; kept when the customer switches to another tab.
   late final _scroll = ScrollController(initialScrollOffset: _restoredOffset());
 
   /// Where Home was scrolled to (and in which mode) when the customer switched to another tab. Switching tabs
@@ -142,6 +141,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return (_savedMode == mode) ? _savedOffset : 0;
   }
 
+  /// Bottom edge (screen y) of the page's own search bar and store tabs: once they are up there, the compact header
+  /// takes their place, see [HeaderHandOver].
   final _collapse = ValueNotifier<double>(100000);
   /// Shows the "Back to top" button once the customer has scrolled well down the page.
   final _showBackToTop = ValueNotifier<bool>(false);
@@ -182,35 +183,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Marks the page's own header block (mode tabs + search bar ...) so the sticky copy can follow its REAL position.
   final _headerKey = GlobalKey();
 
-  // Layout of the header block: tabs (84) + two 10 px gaps + the search bar row (2 + 48 + 8).
+  // Layout of the header block: tabs (84) + two 10 px gaps + the search bar row (2 + 48 + 8), then the store tabs (50).
   static const _searchBottomInHeader = 84.0 + 10 + 10 + 58;
+  static const _storeTabsHeight = 50.0;
 
-  bool _scrollSyncQueued = false;
+  /// Services: the category tiles under the search bar, which the compact header repeats as chips. Set by build.
+  double _tilesUnderSearch = 0;
 
-  void _onScroll() {
+  bool _headerSyncQueued = false;
+
+  /// Follows the page after every scroll step and every change of its layout. Always AFTER the frame: the controller tells
+  /// about a new position before the page has moved, so measuring at once gave the position of the step before. After a
+  /// jump (a store tab, "Back to top") that old value stayed, and the search bar and store tabs were on screen twice.
+  void _queueHeaderSync() {
+    if (_headerSyncQueued) return;
+    _headerSyncQueued = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _headerSyncQueued = false;
+      if (mounted) _syncHeader();
+    });
+  }
+
+  void _syncHeader() {
     if (!_scroll.hasClients) return;
-    // The controller also notifies while the page is being laid out (content size changed, offset clamped). Writing
-    // a notifier then rebuilds widgets mid-layout -> "dirty widget in wrong build scope" / "_dependents.isEmpty".
-    // So during layout/build the sync is pushed to after the frame.
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.persistentCallbacks || phase == SchedulerPhase.midFrameMicrotasks) {
-      if (_scrollSyncQueued) return;
-      _scrollSyncQueued = true;
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        _scrollSyncQueued = false;
-        if (mounted) _onScroll();
-      });
-      return;
-    }
     final far = _scroll.offset > 900;
     if (far != _showBackToTop.value) _showBackToTop.value = far;
-    // [_collapse] holds the on-screen y of the page's search bar bottom. The sticky header slides in exactly as that
-    // edge scrolls off the top, so the two headers hand over in one continuous motion (no jump, no doubled bar).
     final ro = _headerKey.currentContext?.findRenderObject();
-    if (ro is RenderBox && ro.attached && ro.hasSize) {
-      final y = ro.localToGlobal(Offset.zero).dy + _searchBottomInHeader;
-      if ((y - _collapse.value).abs() > 0.5) _collapse.value = y;
-    }
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize) return;
+    final groceries = ref.read(homeFlowModeProvider) == HomeFlowMode.groceries;
+    final storeTabs = groceries && (ref.read(storesProvider).valueOrNull ?? const <StoreInfo>[]).isNotEmpty;
+    final y = ro.localToGlobal(Offset.zero).dy +
+        _searchBottomInHeader +
+        (storeTabs ? _storeTabsHeight : 0) +
+        (groceries ? 0 : _tilesUnderSearch);
+    if ((y - _collapse.value).abs() > 0.5) _collapse.value = y;
   }
 
   void _cancelNavIdleReveal() {
@@ -340,7 +346,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_onScroll);
+    _scroll.addListener(_queueHeaderSync);
     _resumeRefresh.attach();
     // Fixed 2026-09-21 per explicit bug report ("In starting of the
     // application it request to turn the GPS then detect the current
@@ -390,12 +396,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.listen<int>(homeTabTapProvider, (_, __) => _onHomeTabTap());
     // Warm up the first stores (their details and designed page) as soon as the tab list is known, so opening a tab
     // shows its page at once instead of after two round trips. Capped: stores are not limited, requests should be.
-    void warmStores(List<StoreInfo>? stores) {
+    // Quietly: Home's own products go first.
+    void warmStores(List<StoreInfo>? stores) => LoadAhead.quietly(() {
       for (final st in (stores ?? const <StoreInfo>[]).take(2)) {
         ref.read(storeDetailProvider(st.slug));
         if (st.hasPage) ref.read(homeStudioPageProvider(st.pageKey));
       }
-    }
+    });
 
     ref.listen<AsyncValue<List<StoreInfo>>>(storesProvider, (_, next) => warmStores(next.valueOrNull));
     warmStores(ref.read(storesProvider).valueOrNull);
@@ -531,6 +538,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       context.push('/categories/${c.slug}', extra: c),
                 ))
             .toList();
+    _tilesUnderSearch = flowMode == HomeFlowMode.services && topCategoryTiles.isNotEmpty ? AppResponsive.scaledHeight(context, 108) : 0;
+    _queueHeaderSync(); // also when the page comes back already scrolled down, or another store was opened
 
     // Resolve display location.
     // Fixed 2026-09-19 per explicit bug report ("even i doesnot login with
@@ -611,7 +620,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               },
             ),
           ),
+          // The page runs behind the glass bar; its footer leaves the bar's room at the very end.
           SafeArea(
+            bottom: false,
             child: Listener(
               // Any touch while the nav is hidden restarts the idle reveal
               // countdown so a brief pause after interaction brings it back.
@@ -619,6 +630,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (!ref.read(bottomNavVisibleProvider)) {
                   _scheduleNavIdleReveal();
                 }
+              },
+              child: NotificationListener<ScrollMetricsNotification>(
+              // Something above or inside the header changed size without any scrolling.
+              onNotification: (_) {
+                _queueHeaderSync();
+                return false;
               },
               child: NotificationListener<ScrollNotification>(
               // Hides on scroll-down, shows on scroll-up, with travel
@@ -902,7 +919,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
               ),
-          // Compact header pinned over the page once the real one scrolls away.
+              ),
+          // Compact header: takes over once the real one has scrolled up to its place.
           Positioned(
             top: 0,
             left: 0,
@@ -1477,6 +1495,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               builder: (context, c) {
                 final cols = AppResponsive.bestsellerColumns(c.maxWidth);
                 return GridView.builder(
+                  padding: EdgeInsets.zero,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: adminBestsellers.length,
@@ -1527,6 +1546,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               builder: (context, c) {
                 final cols = AppResponsive.bestsellerColumns(c.maxWidth);
                 return GridView.builder(
+                  padding: EdgeInsets.zero,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: groceryHubCategories.length,

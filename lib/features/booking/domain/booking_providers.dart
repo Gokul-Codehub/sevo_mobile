@@ -65,8 +65,18 @@ const String kOnlinePaymentWithdrawnReason = 'Online payment not completed';
 final myBookingsProvider =
     FutureProvider.family<List<Booking>, String?>((ref, statusFilter) async {
   ref.keepAlive();
+  // The app-wide watcher asks for this list right at the start, also before anybody has signed in. The refusal the server
+  // gave then ("Your session has ended") was kept and shown after the login, until "Try again" was tapped.
+  final signedIn = ref.watch(signedInUserIdProvider) != null;
+  if (ref.watch(authLoadingProvider)) return Completer<List<Booking>>().future; // runs again once that is known
+  if (!signedIn) return const <Booking>[];
   final repo = ref.watch(bookingRepositoryProvider);
-  final result = await repo.getMyBookings(statusFilter: statusFilter);
+  var result = await repo.getMyBookings(statusFilter: statusFilter);
+  if (result is Failure<List<Booking>>) {
+    // One quiet second try: right after a start or an update the connection or the login may still be settling.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    result = await repo.getMyBookings(statusFilter: statusFilter);
+  }
 
   return switch (result) {
     Success(:final data) => data,

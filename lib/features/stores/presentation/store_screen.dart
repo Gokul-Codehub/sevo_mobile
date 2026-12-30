@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/theme/app_colors.dart';
 import '../../../shared/widgets/app_remote_image.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/state_widgets.dart';
 import '../../home/data/home_studio_repository.dart';
 import '../../home/data/homepage_repository.dart' show MobileGrocerySection;
 import '../../home/domain/grocery_section_layout.dart';
@@ -36,7 +37,7 @@ class StoreScreen extends ConsumerWidget {
       ),
       body: async.when(
         loading: () => const ProductGridSkeleton(),
-        error: (_, __) => _unavailable(ref),
+        error: (e, _) => ErrorState.from(e, onRetry: () => ref.invalidate(storeDetailProvider(slug))),
         data: (s) => s == null ? _unavailable(ref) : _StoreBody(store: s),
       ),
     );
@@ -67,7 +68,11 @@ class _StoreBody extends ConsumerWidget {
     Future<void> refresh() async {
       ref.invalidate(storeDetailProvider(store.slug));
       if (store.hasPage) ref.invalidate(homeStudioPageProvider(store.pageKey));
-      await ref.read(storeDetailProvider(store.slug).future);
+      try {
+        await ref.read(storeDetailProvider(store.slug).future);
+      } on Object {
+        // The page keeps or shows its own state; the refresh spinner just stops.
+      }
     }
 
     return RefreshIndicator(
@@ -75,7 +80,7 @@ class _StoreBody extends ConsumerWidget {
       child: designed
           ? ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.only(top: 12, bottom: 32),
+              padding: EdgeInsets.only(top: 12, bottom: 32 + MediaQuery.paddingOf(context).bottom),
               itemCount: sections.length,
               itemBuilder: (context, i) {
                 final section = sections[i];
@@ -95,7 +100,7 @@ class _DefaultStorePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 32),
+        padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
         children: _defaultStoreChildren(store),
       );
 }
@@ -172,7 +177,11 @@ List<Widget> storeTabSlivers(WidgetRef ref, StoreInfo summary, {Widget? footer})
       ),
     );
   } else if (store == null) {
-    if (detail.isLoading) {
+    if (detail.hasError) {
+      body = SliverToBoxAdapter(
+        child: ErrorState.from(detail.error, onRetry: () => ref.invalidate(storeDetailProvider(summary.slug))),
+      );
+    } else if (detail.isLoading) {
       body = const SliverToBoxAdapter(child: _StoreTabSkeleton());
     } else {
       body = SliverToBoxAdapter(

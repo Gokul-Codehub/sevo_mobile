@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/app_toast.dart';
+import '../../../prebooking/presentation/more_than_stock.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../booking/domain/cart_notifier.dart';
 import '../../data/marketplace_catalog_repository.dart';
@@ -97,6 +98,7 @@ class RecipeDetailScreen extends ConsumerWidget {
               )
             : _RecipeBody(recipe: r),
       ),
+      extendBody: true, // the page shows through behind the cart card and the navigation bar
       bottomNavigationBar: cartCount > 0 ? _CartBar(count: cartCount) : null,
     );
   }
@@ -678,7 +680,7 @@ class _LinkedProductRow extends ConsumerWidget {
                     icon: Icons.add_rounded,
                     onTap: () {
                       if (service.maxQuantity > 0 && qty >= service.maxQuantity) {
-                        AppToast.show(context, 'Only ${service.maxQuantity} in stock', type: AppToastType.error);
+                        askForMoreThanStock(context, ref, service);
                         return;
                       }
                       notifier.updateQuantity(service.id, qty + 1);

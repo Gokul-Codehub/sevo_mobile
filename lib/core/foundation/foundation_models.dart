@@ -6,6 +6,9 @@
 /// lock customers out).
 library;
 
+import '../app_icon/app_icon_schedule.dart';
+import '../splash/festival_splash.dart';
+
 class MaintenanceInfo {
   const MaintenanceInfo({
     this.enabled = false,
@@ -98,6 +101,17 @@ const Map<String, Object> kSettingDefaults = {
   'in_app_messaging_enabled': true,
   'soft_update_interval_hours': 24,
   'config_refresh_minutes': 15,
+  'cache_version': 1,
+  'image_memory_mb': 0,
+  'search_live_products': true,
+  'search_categories': true,
+  'preorder_button_enabled': true,
+  'preorder_button_label': 'Pre-order',
+  'preorder_button_color': '#E03440',
+  'preorder_button_jump_seconds': 5,
+  'cod_pay_online_enabled': false, // the server switches it on once it can take the payment
+  'preorder_banner_enabled': true,
+  'preorder_banner_image': '',
 };
 
 class FoundationConfig {
@@ -107,6 +121,8 @@ class FoundationConfig {
     this.flags = const {},
     this.settings = const {},
     this.announcements = const [],
+    this.appIcons,
+    this.splashes,
   });
 
   /// Built-in defaults: no maintenance, no flag overrides, default settings.
@@ -117,6 +133,12 @@ class FoundationConfig {
   final Map<String, bool> flags;
   final Map<String, Object?> settings;
   final List<AppAnnouncement> announcements;
+
+  /// Festival app icons (running and coming). Null when the server did not send the block.
+  final List<AppIconSchedule>? appIcons;
+
+  /// Festival splash screens (running and coming). Null when the server did not send the block.
+  final List<FestivalSplash>? splashes;
 
   /// A flag the server did not send resolves to [orElse] - callers pass the safe
   /// value (true for modules that exist today, so nothing disappears on an outage).
@@ -165,6 +187,8 @@ class FoundationConfig {
       announcements: raw['announcements'] is List
           ? [for (final a in raw['announcements'] as List) ?AppAnnouncement.tryParse(a)]
           : const [],
+      appIcons: AppIconSchedule.parseList(raw['app_icon']),
+      splashes: FestivalSplash.parseList(raw['splash']),
     );
   }
 }

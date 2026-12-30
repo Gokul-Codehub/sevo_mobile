@@ -60,6 +60,7 @@ Future<bool> offerPreBookForOutOfStock(BuildContext context, WidgetRef ref, {boo
     _offered.add(i.product.sellerProductId);
   }
   final choice = await showModalBottomSheet<String>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.white,
@@ -127,7 +128,7 @@ class _RescueSheet extends StatelessWidget {
           ]),
           const SizedBox(height: 10),
           Text(
-            partial ? 'Some items in your cart have less stock than you added. Pre-order the rest for a later delivery?' : '$names ${issues.length > 1 ? 'are' : 'is'} out of stock. Pre-order for a later delivery instead?',
+            partial ? 'Some items in your cart have less stock than you added. Pre-order the rest for a later delivery? You pay online.' : '$names ${issues.length > 1 ? 'are' : 'is'} out of stock. Pre-order for a later delivery instead? You pay online.',
             style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 12),

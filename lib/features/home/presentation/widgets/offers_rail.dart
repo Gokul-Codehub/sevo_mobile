@@ -287,6 +287,7 @@ List<String> _termsFor(Coupon c) {
 
 void _showCouponDetails(BuildContext context, Coupon coupon, Color accent) {
   showModalBottomSheet<void>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

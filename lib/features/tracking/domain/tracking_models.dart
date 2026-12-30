@@ -305,8 +305,10 @@ class TrackingUpdate extends Equatable {
   /// used to replace the whole state, so the OTP cards vanished on every WS
   /// frame and came back on the next REST poll (the "blinking" OTPs). For a
   /// [partial] frame every missing field keeps its previous value. For a
-  /// full REST snapshot the server is authoritative, except that an OTP is
-  /// only cleared once the job is terminal (or, for the cash OTP, paid).
+  /// full REST snapshot the server is authoritative, except that the start and
+  /// cash OTPs are only cleared once the job is terminal (or paid). The
+  /// delivery OTP follows every REST answer: the server stops sending a code
+  /// that has expired or was tried too often, and the driver's app refuses it.
   TrackingUpdate mergedWith(TrackingUpdate next, {required bool partial}) {
     final status = next.status.isNotEmpty ? next.status : this.status;
     final terminal = kTrackingTerminalStatuses.contains(status);
@@ -343,7 +345,7 @@ class TrackingUpdate extends Equatable {
       completionProofs: partial && next.completionProofs.isEmpty ? completionProofs : next.completionProofs,
       history: partial && next.history.isEmpty ? history : next.history,
       deliveryException: pick(next.deliveryException, deliveryException),
-      deliveryOtp: keep(next.deliveryOtp, deliveryOtp),
+      deliveryOtp: partial ? keep(next.deliveryOtp, deliveryOtp) : next.deliveryOtp,
       feedbackToken: next.feedbackToken ?? feedbackToken,
       feedbackSubmitted: next.feedbackSubmitted || feedbackSubmitted,
       feedbackRating: next.feedbackRating ?? feedbackRating,

@@ -53,6 +53,13 @@ class _Returns extends OrderReturnsRepository {
     return Success(ReturnRequest.tryParse({'return_number': 'RET-1', 'status': 'REQUESTED'})!);
   }
 
+  final cancelled = <(String, String)>[];
+  @override
+  Future<Result<ReturnRequest>> cancel(String returnNumber, {String reason = ''}) async {
+    cancelled.add((returnNumber, reason));
+    return Success(ReturnRequest.tryParse({'return_number': returnNumber, 'status': 'CANCELLED'})!);
+  }
+
   @override
   Future<Result<List<ReturnRequest>>> forOrder(String orderNumber) async => Success(existing);
 }
@@ -116,6 +123,44 @@ void main() {
         'seller_line_id': 5,
         'resolution_type': 'REFUND_ONLY',
       });
+    });
+
+    test('cancel is sent to the return itself', () async {
+      final a = _Adapter(200, {'success': true, 'data': {'return_number': 'RET/1/FY2627/00001', 'status': 'CANCELLED', 'can_cancel': false}});
+      final repo = OrderReturnsRepository(api: ApiClient.withDio(Dio(BaseOptions(baseUrl: 'https://x.test'))..httpClientAdapter = a));
+      final r = await repo.cancel('RET/1/FY2627/00001', reason: 'The item is fine');
+      expect((r as Success<ReturnRequest>).data.stage, ReturnStage.cancelled);
+      expect(a.calls.single.path, '/api/orders/marketplace/returns/RET/1/FY2627/00001/action/');
+      expect(a.calls.single.data, {'action': 'CANCELLED', 'cancellation_reason': 'The item is fine'});
+    });
+
+    testWidgets('Cancel return shows only while the server allows it, and asks first', (tester) async {
+      Future<_Returns> open(bool canCancel) async {
+        final repo = _Returns(existing: [
+          ReturnRequest.tryParse({'return_number': 'R7', 'status': 'APPROVED', 'refund_status': 'PENDING', 'can_cancel': canCancel})!,
+        ]);
+        await pumpScreen(tester, Scaffold(key: UniqueKey(), body: OrderReturnsCard(order: deliveredOrder(canReturn: false))), [
+          groceryOrdersRepositoryProvider.overrideWithValue(_Orders(deliveredOrder())),
+          orderReturnsRepositoryProvider.overrideWithValue(repo),
+        ]);
+        return repo;
+      }
+
+      final repo = await open(true);
+      await tester.tap(find.text('Cancel return'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep return'));
+      await tester.pumpAndSettle();
+      expect(repo.cancelled, isEmpty);
+      await tester.tap(find.text('Cancel return'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('The item is fine'));
+      await tester.tap(find.text('Yes, cancel return'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      expect(repo.cancelled, [('R7', 'The item is fine')]);
+      await tester.pumpWidget(const SizedBox());
+      await open(false);
+      expect(find.text('Cancel return'), findsNothing);
     });
 
     test('nothing selected never reaches the server', () async {

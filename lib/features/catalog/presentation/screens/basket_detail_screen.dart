@@ -16,6 +16,7 @@ import '../../data/basket_models.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../../../../core/navigation/safe_back.dart';
 import '../../../../routing/app_router.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 // Combo page palette — same as the grocery product page.
 const Color _cbGreen = Color(0xFF157038);
@@ -355,8 +356,8 @@ class _BasketDetailScreenState extends ConsumerState<BasketDetailScreen> {
             child: Icon(icon, size: 20, color: Colors.white),
           ),
         );
-    return SafeArea(
-      top: false,
+    return AboveNavBar(
+      color: _cbPage,
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         decoration: BoxDecoration(

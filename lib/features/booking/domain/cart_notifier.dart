@@ -23,10 +23,13 @@ class CartNotifier extends Notifier<List<CartItem>> {
   /// server copy, so signing in on a fresh phone never wipes a cart saved from the website.
   bool _syncedGroceryLines = false;
 
+  /// Completes once the cart saved on the phone has been read.
+  Future<void> loaded = Future<void>.value();
+
   @override
   List<CartItem> build() {
     ref.onDispose(() => _syncTimer?.cancel());
-    _loadFromStorage();
+    loaded = _loadFromStorage();
     return const [];
   }
 
@@ -234,6 +237,26 @@ class CartNotifier extends Notifier<List<CartItem>> {
   /// After a grocery order is placed: remove the grocery lines and keep anything else in the cart.
   void removeMarketplaceLines() {
     state = [for (final i in state) if (marketplaceProductIdOf(i) == null) i];
+    _persist();
+  }
+
+  /// Takes out what an order contained, when that order turned up later (see CheckoutCleanup): the bought quantity of each
+  /// product ([products]: Seller Hub product id -> quantity) and the bought [combos]. Anything added since stays.
+  void removePurchased(Map<int, int> products, Set<String> combos) {
+    final next = <CartItem>[];
+    for (final i in state) {
+      final id = marketplaceProductIdOf(i);
+      if (id == null) {
+        next.add(i);
+      } else if (i.comboKey != null) {
+        if (!combos.contains(i.comboKey)) next.add(i);
+      } else if (!products.containsKey(id)) {
+        next.add(i);
+      } else if (!i.isPromotional && i.quantity > products[id]!) {
+        next.add(i.copyWith(quantity: i.quantity - products[id]!));
+      }
+    }
+    state = next;
     _persist();
   }
 

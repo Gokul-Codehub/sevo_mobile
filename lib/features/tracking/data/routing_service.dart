@@ -92,6 +92,8 @@ class RoutingService {
           distanceKm: distanceKm,
           etaMinutes: durationMin.ceil().clamp(1, 999),
         );
+        // One entry per position of the driver: only the last few are of any use.
+        _cache.removeWhere((_, r) => DateTime.now().difference(r.time) > const Duration(seconds: 30));
         _cache[cacheKey] = _CachedRoute(result, DateTime.now());
         return result;
       } catch (_) {

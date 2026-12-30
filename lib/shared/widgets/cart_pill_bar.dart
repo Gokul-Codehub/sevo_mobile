@@ -56,6 +56,9 @@ class GoToCartPill extends StatelessWidget {
 class CartPillBar extends StatelessWidget {
   const CartPillBar({super.key, required this.itemCount, required this.subtotal});
 
+  /// What the bar takes on screen, without the room of the navigation bar below it.
+  static const double height = 74;
+
   final int itemCount;
   final String subtotal;
 

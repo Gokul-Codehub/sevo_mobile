@@ -5,6 +5,7 @@ import '../../booking/presentation/widgets/book_again_actions.dart';
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../../core/storage/app_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -25,10 +26,12 @@ import '../../tracking/data/tracking_service.dart';
 import '../../tracking/domain/tracking_models.dart';
 import '../../tracking/presentation/widgets/order_live_map.dart';
 import 'order_invoices_card.dart';
+import 'order_payment_card.dart';
 import 'order_returns.dart';
 import '../../prebooking/data/prebooking_models.dart';
 import '../../catalog/data/marketplace_catalog_repository.dart' show marketplaceProductDetailProvider;
 import '../../prebooking/data/prebooking_repository.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 const _green = AppColors.swatch1B7F4B;
 const _greenSoft = Color(0xFFE8F6EE);
@@ -200,7 +203,7 @@ class _OrderList extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.separated(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
         itemCount: orders.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (_, i) => FadeSlideIn(
@@ -467,10 +470,12 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
                   ref.invalidate(groceryOrderProvider(widget.orderNumber));
                   return RefreshRunner.run(context, [() => ref.read(groceryOrderProvider(widget.orderNumber).future)]);
                 },
-                child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+                child: ListView(padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + (o.canCancel ? 0 : MediaQuery.paddingOf(context).bottom)), children: [
                   _Header(order: o, arrived: arrived, preBooked: ref.watch(preBookedOrderNumbersProvider).contains(o.orderNumber), shownNumber: ref.watch(preBookNumberByOrderProvider)[o.orderNumber]),
                   const SizedBox(height: 12),
                   if (o.isTakeaway && o.stage != OrderStage.cancelled) _TakeawayCard(order: o),
+                  // Cash order: Cash or Online. Near the top, because the customer may need it with the rider at the door.
+                  if (o.canPayOnline) OrderPaymentChoiceCard(order: o),
                   if (o.showOtp) _OtpCard(otp: o.deliveryOtp!),
                   // Instant (FAST) orders now carry live tracking from the moment a delivery partner is assigned (heading to the
                   // store), not only once the order is out for delivery. The server only sends a rider when tracking is allowed.
@@ -483,14 +488,14 @@ class _GroceryOrderDetailScreenState extends ConsumerState<GroceryOrderDetailScr
                   if (o.stage == OrderStage.delivered) OrderInvoicesCard(orderNumber: o.orderNumber),
                   OrderReturnsCard(order: o),
                   if (!o.isTakeaway) _InfoCard(icon: Icons.location_on_outlined, title: 'Delivery address', body: o.deliveryAddress.isEmpty ? 'Not available' : o.deliveryAddress),
-                  _PaymentCard(order: o),
+                  if (!o.canPayOnline) _PaymentCard(order: o),
                   _HelpCard(),
                 ]),
               ),
             ),
             if (o.canCancel)
-              SafeArea(
-                top: false,
+              AboveNavBar(
+                color: Colors.white,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   child: SizedBox(
@@ -1231,7 +1236,7 @@ class _LineImage extends ConsumerWidget {
         height: size,
         child: url == null
             ? Container(color: AppColors.surfaceVariant, child: const Icon(Icons.shopping_basket_outlined, size: 20, color: AppColors.textSecondary))
-            : CachedNetworkImage(imageUrl: url, fit: BoxFit.cover, memCacheWidth: cacheWidth, errorWidget: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
+            : CachedNetworkImage(imageUrl: url, cacheManager: AppCache.pictures, fit: BoxFit.cover, memCacheWidth: cacheWidth, errorWidget: (_, __, ___) => Container(color: AppColors.surfaceVariant)),
       ),
     );
   }
@@ -1446,6 +1451,7 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
     final found = async.valueOrNull?.where((b) => b.orderNumber == orderNumber).firstOrNull;
     final linkedNo = found?.fulfilledOrderNumber ?? '';
     final linkedOrder = linkedNo.isEmpty ? null : (ref.watch(groceryOrdersProvider).valueOrNull ?? const <GroceryOrder>[]).where((o) => o.orderNumber == linkedNo).firstOrNull;
+    final canCancel = linkedOrder != null ? linkedOrder.canCancel : found?.status.toUpperCase() == 'BOOKED';
     return GroceryTheme(
       child: Scaffold(
         backgroundColor: _page,
@@ -1463,12 +1469,12 @@ class _PreBookingDetailScreenState extends ConsumerState<PreBookingDetailScreen>
                       ref.invalidate(myPreBookingsProvider);
                       await ref.read(myPreBookingsProvider.future).catchError((_) => <PreBooking>[]);
                     },
-                    child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: _sections(context, found, linkedOrder)),
+                    child: ListView(padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + (canCancel ? 0 : MediaQuery.paddingOf(context).bottom)), children: _sections(context, found, linkedOrder)),
                   ),
                 ),
-                if ((linkedOrder != null && linkedOrder.canCancel) || (linkedOrder == null && found.status.toUpperCase() == 'BOOKED'))
-                  SafeArea(
-                    top: false,
+                if (canCancel)
+                  AboveNavBar(
+                    color: Colors.white,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                       child: SizedBox(

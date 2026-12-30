@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/storage/app_cache.dart';
+import '../../core/storage/video_store.dart';
 import '../../core/utils/image_url_helper.dart';
 import 'app_remote_image.dart';
 import 'common_widgets.dart';
@@ -136,10 +140,11 @@ class _BannerVideoCache {
       }
       // Banner videos are always silent: mixWithOthers stops the player from
       // taking audio focus, so it can never pause the user's music either.
-      final controller = VideoPlayerController.networkUrl(
-        uri,
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
+      final saved = VideoStore.instance.fileFor(key);
+      final options = VideoPlayerOptions(mixWithOthers: true);
+      final controller = saved != null
+          ? VideoPlayerController.file(saved, videoPlayerOptions: options)
+          : VideoPlayerController.networkUrl(uri, videoPlayerOptions: options);
       controller.setLooping(true);
       controller.setVolume(0);
       entry = _BannerVideoEntry(controller);
@@ -147,9 +152,11 @@ class _BannerVideoCache {
       created.initFuture = controller.initialize().then((_) {
         created.initializing = false;
         controller.setVolume(0);
+        if (saved == null) unawaited(VideoStore.instance.save(key));
       }).catchError((Object error) {
         created.initializing = false;
         created.failed = true;
+        if (saved != null) unawaited(VideoStore.instance.forget(key)); // streamed again next time
         if (kDebugMode) {
           debugPrint('[BANNER-VIDEO] Failed to initialize $uri: $error');
         }
@@ -186,7 +193,16 @@ class _BannerVideoCache {
     }
   }
 
+  /// Closes every video nobody is looking at (the app went to the background, or memory is short).
+  static void releaseIdle() {
+    for (final e in _entries.entries.where((e) => e.value.refs == 0).toList()) {
+      _entries.remove(e.key);
+      e.value.controller.dispose();
+    }
+  }
+
   static void _evict() {
+    AppCache.releaseIdleVideos ??= releaseIdle;
     while (_entries.length > _maxEntries) {
       final idle = _entries.entries.where((e) => e.value.refs == 0).toList()
         ..sort((x, y) => x.value.lastUsed.compareTo(y.value.lastUsed));

@@ -2,50 +2,39 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/loading/load_queue.dart';
+import '../theme/app_colors.dart';
 import 'branded_loading_screen.dart';
 
-/// Escalates a screen's normal loading UI to the full-screen
-/// [BrandedLoadingScreen] once a load has been running longer than
-/// [slowThreshold] — otherwise stays on the caller's own skeleton the
-/// entire time.
-///
-/// Added 2026-09-30 per explicit request ("For entire page redirection
-/// during the loading of data show a splash screen like uploaded image..
-/// Note only for more delay/large loading otherwise use skeleton
-/// loading"): drop this into any `.when(loading: () => ...)` branch (or
-/// anywhere else a screen currently shows a skeleton/shimmer while an
-/// initial fetch is in flight) in place of the bare skeleton widget —
-/// most loads finish well under [slowThreshold] and this never shows
-/// anything but the skeleton passed in; only a genuinely slow/large fetch
-/// ever reaches the branded screen. See [ServiceDetailScreen] for the
-/// first wired-up example — the same pattern applies to any other
-/// screen's initial-load skeleton.
+/// THE loading rule of every page (Home follows the same one, see HomeLoadGate):
+///  1. at once: [skeleton], grey shapes of the page itself;
+///  2. after [LoadingRules.skeletonFor]: the branded picture, for an unusually slow load only;
+///  3. after [LoadingRules.slowAfter]: it says it is still trying and, with [onRetry], offers "Try again".
+/// Put it in the `loading:` branch of a page.
 class SlowLoadGate extends StatefulWidget {
   const SlowLoadGate({
     super.key,
     required this.skeleton,
-    this.slowThreshold = const Duration(milliseconds: 1500),
+    this.slowThreshold = LoadingRules.skeletonFor,
+    this.stillTryingAfter = LoadingRules.slowAfter,
     this.tagline,
     this.embedded = false,
+    this.onRetry,
   });
 
-  /// Use inside a screen that already has its own Scaffold/app bar: shows the
-  /// branded illustration without a nested Scaffold (which breaks layout in
-  /// this app's shell routes).
+  /// Use inside a screen that already has its own Scaffold/app bar: shows the branded illustration without a nested
+  /// Scaffold (which breaks layout in this app's shell routes).
   final bool embedded;
 
-  /// The screen's own normal loading UI (a shimmer/skeleton widget),
-  /// shown immediately and for as long as the load stays under
-  /// [slowThreshold].
   final Widget skeleton;
-
-  /// How long a load must run before this swaps to [BrandedLoadingScreen].
-  /// Deliberately generous — this is an escalation for an unusually slow
-  /// load, not a replacement for the skeleton on an ordinary one.
   final Duration slowThreshold;
+  final Duration stillTryingAfter;
 
-  /// Optional contextual tagline passed through to [BrandedLoadingScreen].
+  /// Optional line under the branded picture.
   final String? tagline;
+
+  /// Asks again (usually `ref.invalidate(provider)`).
+  final VoidCallback? onRetry;
 
   @override
   State<SlowLoadGate> createState() => _SlowLoadGateState();
@@ -53,20 +42,66 @@ class SlowLoadGate extends StatefulWidget {
 
 class _SlowLoadGateState extends State<SlowLoadGate> {
   bool _isSlow = false;
-  Timer? _timer;
+  bool _stillTrying = false;
+  Timer? _slowTimer;
+  Timer? _tryingTimer;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer(widget.slowThreshold, () {
+    _start();
+  }
+
+  void _start() {
+    _slowTimer?.cancel();
+    _tryingTimer?.cancel();
+    _slowTimer = Timer(widget.slowThreshold, () {
       if (mounted) setState(() => _isSlow = true);
     });
+    _tryingTimer = Timer(widget.stillTryingAfter, () {
+      if (mounted) setState(() => _stillTrying = true);
+    });
+  }
+
+  void _retry() {
+    setState(() {
+      _isSlow = false;
+      _stillTrying = false;
+    });
+    _start();
+    widget.onRetry?.call();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _slowTimer?.cancel();
+    _tryingTimer?.cancel();
     super.dispose();
+  }
+
+  Widget _branded() {
+    final loader = BrandedLoader(
+      tagline: _stillTrying ? 'Still trying to reach SevoNiq…\nPlease check your connection.' : widget.tagline ?? BrandedLoader.defaultTagline,
+    );
+    if (!_stillTrying || widget.onRetry == null) return loader;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(child: loader),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.navy,
+            minimumSize: const Size(0, 46),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+          ),
+          onPressed: _retry,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: const Text('Try again'),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
   }
 
   @override
@@ -74,22 +109,51 @@ class _SlowLoadGateState extends State<SlowLoadGate> {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
       child: _isSlow
-          ? (widget.embedded
-              ? ColoredBox(
-                  key: const ValueKey('slow'),
-                  color: Colors.white,
-                  child: BrandedLoader(
-                    tagline: widget.tagline ?? BrandedLoader.defaultTagline,
-                  ),
-                )
-              : BrandedLoadingScreen(
-                  key: const ValueKey('slow'),
-                  tagline: widget.tagline ?? 'Everything you need, delivered at your doorstep',
-                ))
-          : KeyedSubtree(
-              key: const ValueKey('skeleton'),
-              child: widget.skeleton,
-            ),
+          ? KeyedSubtree(
+              key: const ValueKey('slow'),
+              child: widget.embedded
+                  ? ColoredBox(color: Colors.white, child: _branded())
+                  : Scaffold(backgroundColor: Colors.white, body: SafeArea(child: _branded())),
+            )
+          : KeyedSubtree(key: const ValueKey('skeleton'), child: widget.skeleton),
     );
   }
+}
+
+/// Around something that could not load: when the phone's internet comes back it tries again by itself, so the customer
+/// does not have to press the button on every page.
+class RetryWhenOnline extends StatefulWidget {
+  const RetryWhenOnline({super.key, required this.onRetry, required this.child});
+  final VoidCallback? onRetry;
+  final Widget child;
+
+  @override
+  State<RetryWhenOnline> createState() => _RetryWhenOnlineState();
+}
+
+class _RetryWhenOnlineState extends State<RetryWhenOnline> {
+  late final StreamSubscription<void> _sub;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = BackOnline.stream.listen((_) {
+      // The connection needs a moment before the first request gets through.
+      _timer?.cancel();
+      _timer = Timer(const Duration(milliseconds: 700), () {
+        if (mounted) widget.onRetry?.call();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

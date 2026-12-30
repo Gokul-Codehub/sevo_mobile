@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +8,7 @@ import '../../config/env.dart';
 import '../../core/storage/secure_storage.dart';
 import '../../features/auth/domain/auth_notifier.dart';
 import '../../features/app_update/data/app_version_repository.dart' show AppUpdateStore;
+import '../loading/load_queue.dart';
 import '../storage/disk_get_cache.dart';
 import '../analytics/performance_monitor.dart';
 import 'auth_interceptor.dart';
@@ -109,6 +109,8 @@ class ApiClient {
     _SavedPolicy('/api/marketplace/baskets/', Duration(seconds: 60), Duration(minutes: 10)),
     _SavedPolicy('/api/catalog/services/', Duration(seconds: 60), Duration(minutes: 30)),
     _SavedPolicy('/api/settings/catalog/public/packages/', Duration(minutes: 2), Duration(hours: 1)),
+    // One store's details. The list itself (/api/stores/) keeps its own saved copy, see stores_repository.dart.
+    _SavedPolicy('/api/stores/', Duration(seconds: 60), Duration(minutes: 10)),
   ];
   static const _neverSaved = ['review', 'delivery-slots', 'quote', 'cart', 'order', 'payment', 'wallet', 'nocache'];
   // When the network fails the saved copy is still better than an error page (for at most this long, or the path's own limit).
@@ -130,7 +132,7 @@ class ApiClient {
 
   static _SavedPolicy? _policyFor(String path) {
     final lower = path.toLowerCase();
-    if (_neverSaved.any(lower.contains)) return null;
+    if (_neverSaved.any(lower.contains) || path == '/api/stores/') return null;
     for (final p in _policies) {
       if (path.startsWith(p.prefix)) return p;
     }
@@ -147,11 +149,11 @@ class ApiClient {
   Future<void> _refreshSaved(String path, Map<String, dynamic>? query, String key, dynamic old) async {
     if (!_refreshing.add(key)) return;
     try {
-      final r = await _dio.get<dynamic>(path, queryParameters: query);
+      final r = await _ask(path, query, key, fresh: true, quiet: true);
       final data = r.data;
       if (r.statusCode == 200 && (data is Map || data is List)) {
         await DiskGetCache.write(key, data);
-        if (jsonEncode(data) != jsonEncode(old)) _cacheUpdates.add(path);
+        if (!sameAnswer(data, old)) _cacheUpdates.add(path);
       }
     } catch (_) {
       // Keep showing the saved copy.
@@ -159,6 +161,59 @@ class ApiClient {
       _refreshing.remove(key);
     }
   }
+
+  /// Whether two decoded answers say the same. Stops at the first difference and builds nothing (comparing the two as
+  /// text froze the screen for a moment on a long product list).
+  @visibleForTesting
+  static bool sameAnswer(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final e in a.entries) {
+        if (!b.containsKey(e.key) || !sameAnswer(e.value, b[e.key])) return false;
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!sameAnswer(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
+  // ── Sending ──────────────────────────────────────────────────────────────
+  // Catalogue requests go through one queue: what the customer is looking at first, a few at a time. Home, a list and a
+  // background refresh often want the very same thing at the same moment; then it is sent once and shared.
+  final _queue = LoadQueue();
+  final _asking = <String, LoadTicket<Response<dynamic>>>{};
+
+  /// [fresh]: asked for on purpose (pull to refresh), so only another fresh request may answer it.
+  Future<Response<dynamic>> _ask(String path, Map<String, dynamic>? query, String key, {required bool fresh, required bool quiet}) {
+    final id = fresh ? '!$key' : key;
+    final running = _asking['!$key'] ?? (fresh ? null : _asking[key]);
+    if (running != null) {
+      if (!quiet) running.hurry();
+      return running.future;
+    }
+    final ticket = _queue.add(() => _dio.get<dynamic>(path, queryParameters: query), quiet: quiet);
+    _asking[id] = ticket;
+    return ticket.future.whenComplete(() => _asking.remove(id));
+  }
+
+  static Response<T> _as<T>(Response<dynamic> r) => r is Response<T>
+      ? r
+      : Response<T>(
+          data: r.data as T?,
+          requestOptions: r.requestOptions,
+          statusCode: r.statusCode,
+          statusMessage: r.statusMessage,
+          headers: r.headers,
+          extra: r.extra,
+          isRedirect: r.isRedirect,
+          redirects: r.redirects,
+        );
 
   // ── GET ──────────────────────────────────────────────────────────────────
   Future<Response<T>> get<T>(
@@ -200,10 +255,10 @@ class ApiClient {
       }
     }
     try {
-      final r = await _dio.get<T>(full, queryParameters: queryParameters);
+      final r = await _ask(full, queryParameters, key, fresh: skipSaved, quiet: LoadAhead.active);
       final data = r.data;
       if (r.statusCode == 200 && (data is Map || data is List)) unawaited(DiskGetCache.write(key, data));
-      return r;
+      return _as<T>(r);
     } catch (_) {
       final limit = policy.maxStale > _offlineMaxAge ? policy.maxStale : _offlineMaxAge;
       final age = saved == null ? -1 : DateTime.now().millisecondsSinceEpoch - saved.savedAt;

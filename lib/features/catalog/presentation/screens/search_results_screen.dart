@@ -9,8 +9,12 @@ import '../../../../shared/widgets/common_widgets.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../core/network/api_client.dart';
 import '../../domain/catalog_models.dart';
+import '../../data/marketplace_catalog_repository.dart';
+import '../../domain/category_search.dart';
 import '../../domain/search_keywords.dart';
+import '../widgets/category_match_tile.dart';
 import '../widgets/product_card.dart';
+import '../widgets/product_strip.dart';
 import '../widgets/service_card.dart';
 import '../../../../core/navigation/safe_back.dart';
 import '../../../../core/utils/app_logger.dart';
@@ -342,6 +346,137 @@ class _RefineBar extends ConsumerWidget {
   }
 }
 
+/// The categories the results stand in, level by level: "soap" -> Beauty & Personal Care, Baby care; one tap shows only that
+/// one and offers the levels inside it.
+class _DepartmentBar extends ConsumerWidget {
+  const _DepartmentBar({required this.keyArg, required this.state});
+
+  final _Key keyArg;
+  final SearchPageState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final tree = ref.watch(marketplaceCategoryTreeProvider).valueOrNull ?? const <MarketplaceCategory>[];
+    final levels = levelChoices(resultLevels(tree, state.departments), state.departmentId);
+    Widget chip(String label, int? id) {
+      final on = state.departmentId == id;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: on,
+          showCheckmark: false,
+          onSelected: (_) {
+            ref.read(searchRefineProvider(keyArg).notifier).state = const SearchRefine();
+            ref.read(searchPagerProvider(keyArg).notifier).showDepartment(id);
+          },
+          labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on ? primary : AppColors.navy),
+          backgroundColor: Colors.white,
+          selectedColor: primary.withValues(alpha: 0.12),
+          side: BorderSide(color: on ? primary : AppColors.border),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: AppResponsive.scaledHeight(context, 46),
+      child: ListView(
+        // Another level starts at its first chip.
+        key: ValueKey(levels.parents.map((l) => l.id).join('-')),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 2),
+        children: [
+          chip('All', null),
+          for (final l in levels.parents) ...[
+            chip(l.name, l.id),
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textHint),
+            ),
+          ],
+          for (final l in levels.options) chip(l.name, l.id),
+        ],
+      ),
+    );
+  }
+}
+
+/// Keeps [_DepartmentBar] in reach while the results scroll under it.
+class _PinnedBar extends SliverPersistentHeaderDelegate {
+  const _PinnedBar({required this.height, required this.child});
+
+  final double height;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => Material(
+        color: AppColors.background,
+        elevation: overlapsContent ? 1.5 : 0,
+        child: SizedBox.expand(child: child),
+      );
+
+  @override
+  bool shouldRebuild(_PinnedBar oldDelegate) => oldDelegate.height != height || oldDelegate.child != child;
+}
+
+/// "ac repair" typed among the groceries: one tap to the same search in the other tab.
+class _OtherTabLink extends StatelessWidget {
+  const _OtherTabLink({required this.keyArg, required this.total});
+
+  final _Key keyArg;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    if (total <= 0) return const SizedBox.shrink();
+    final toServices = keyArg.mode == SearchMode.groceries;
+    final noun = toServices ? 'service' : 'product';
+    final other = toServices ? SearchMode.services : SearchMode.groceries;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push('/search/${other.wire}?q=${Uri.encodeQueryComponent(keyArg.q)}'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                Icon(toServices ? Icons.home_repair_service_outlined : Icons.shopping_basket_outlined,
+                    size: 20, color: AppColors.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '$total $noun${total == 1 ? '' : 's'} for "${keyArg.q}"',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.navy),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text('View', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.serviceBlue)),
+                const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.serviceBlue),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Footer under the list: spinner while the next page loads, otherwise a
 /// button (the list also loads the next page by itself when scrolled near the end).
 class _LoadMoreFooter extends StatelessWidget {
@@ -468,30 +603,7 @@ class _ExploreOtherSection extends ConsumerWidget {
               ),
             ),
             if (groceries)
-              LayoutBuilder(
-                builder: (context, c) {
-                  const cardWidth = 150.0;
-                  final cardHeight = ProductCard.groceryCardHeight(
-                    cardWidth: cardWidth,
-                    showImage: true,
-                    showPrice: true,
-                    showAddButton: true,
-                  );
-                  return SizedBox(
-                    height: cardHeight,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: section.items.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
-                      itemBuilder: (_, i) => SizedBox(
-                        width: cardWidth,
-                        child: RepaintBoundary(child: ProductCard(service: section.items[i])),
-                      ),
-                    ),
-                  );
-                },
-              )
+              ProductStrip(items: section.items)
             else
               for (final s in section.items)
                 Padding(
@@ -653,6 +765,7 @@ class _ServiceSearchResultsState extends ConsumerState<ServiceSearchResultsScree
           return ListView(
             children: [
               _DidYouMean(query: q, mode: SearchMode.services),
+              _OtherTabLink(keyArg: _key, total: st.otherTabTotal),
               SizedBox(
                 height: 420,
                 child: EmptyStateWidget(
@@ -723,6 +836,7 @@ class _ServiceSearchResultsState extends ConsumerState<ServiceSearchResultsScree
               state: st,
               onMore: () => ref.read(searchPagerProvider(_key).notifier).loadMore(),
             ),
+            _OtherTabLink(keyArg: _key, total: st.otherTabTotal),
             _ExploreOtherSection(keyArg: _key),
           ],
         );
@@ -798,7 +912,7 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
       body: Builder(builder: (context) {
         if (st.loading) {
           final cols = AppResponsive.productColumns(MediaQuery.sizeOf(context).width);
-          return GridView.builder(
+          final waiting = GridView.builder(
             padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + MediaQuery.paddingOf(context).bottom),
             itemCount: cols * 3,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -809,6 +923,10 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
             ),
             itemBuilder: (_, __) => const ShimmerCard(height: 240),
           );
+          // Another category was chosen: the chips stay where they are.
+          return st.departments.length < 2
+              ? waiting
+              : Column(children: [_DepartmentBar(keyArg: _key, state: st), Expanded(child: waiting)]);
         }
         if (st.error != null && st.products.isEmpty) {
           return ErrorStateWidget(
@@ -818,10 +936,12 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
         }
         if (st.isEmptyResult) {
           return ListView(
+            padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
             children: [
               _DidYouMean(query: q, mode: SearchMode.groceries),
+              _OtherTabLink(keyArg: _key, total: st.otherTabTotal),
               SizedBox(
-                height: 420,
+                height: st.popular.isEmpty ? 420 : 300,
                 child: EmptyStateWidget(
                   title: 'No products found',
                   subtitle:
@@ -831,17 +951,42 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
                   action: () => context.goBack(),
                 ),
               ),
+              if (st.popular.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 10),
+                  child: Text('Popular right now',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                ),
+                ProductStrip(items: st.popular),
+              ],
             ],
           );
         }
 
-        final items = refine.apply(st.products, brandOf: st.brands);
+        final items = refine.apply(st.products, brandOf: st.brands, serverOrder: st.serverOrder);
+        final category = commonCategory(
+          ref.watch(marketplaceCategoryTreeProvider).valueOrNull ?? const <MarketplaceCategory>[],
+          st.departments,
+          st.departmentId,
+        );
         return CustomScrollView(
           controller: _scroll,
           slivers: [
+            if (st.departments.length > 1)
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _PinnedBar(
+                  height: AppResponsive.scaledHeight(context, 46),
+                  child: _DepartmentBar(keyArg: _key, state: st),
+                ),
+              ),
             SliverToBoxAdapter(
               child: _RefineBar(keyArg: _key, items: st.products, brands: st.brands),
             ),
+            if (category != null)
+              SliverToBoxAdapter(
+                child: CategoryTrailLink(match: category, onOpen: (c) => context.push(c.route)),
+              ),
             if (st.serverMessage != null || st.didYouMean != null)
               SliverToBoxAdapter(child: _ServerNotice(state: st)),
             if (items.isNotEmpty)
@@ -901,8 +1046,9 @@ class _GrocerySearchResultsState extends ConsumerState<GrocerySearchResultsScree
                 onMore: () => ref.read(searchPagerProvider(_key).notifier).loadMore(),
               ),
             ),
+            SliverToBoxAdapter(child: _OtherTabLink(keyArg: _key, total: st.otherTabTotal)),
             SliverToBoxAdapter(child: _ExploreOtherSection(keyArg: _key)),
-            const SliverToBoxAdapter(child: SizedBox(height: 90)),
+            SliverToBoxAdapter(child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom)),
           ],
         );
       }),

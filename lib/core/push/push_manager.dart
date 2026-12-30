@@ -3,6 +3,7 @@ import '../../features/notifications/domain/notification_providers.dart' show no
 import '../navigation/web_link_mapper.dart';
 import '../../features/app_update/domain/store_info.dart';
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
@@ -29,6 +30,7 @@ import '../utils/external_link.dart';
 import '../utils/app_logger.dart';
 import '../../shared/utils/app_toast.dart';
 import 'device_facts.dart';
+import 'offer_actions.dart';
 import 'push_messaging.dart';
 
 /// `POST/PATCH /api/app/devices/` - tells the server this install and its push token.
@@ -61,6 +63,7 @@ class PushRepository {
         'app_version': version,
         'build': build,
         'notifications_enabled': notificationsEnabled,
+        'locale': PlatformDispatcher.instance.locale.toLanguageTag(), // offers in the phone's language
         if (facts.model.isNotEmpty) 'model': facts.model,
         if (facts.osVersion.isNotEmpty) 'os_version': facts.osVersion,
         if (token != null && token.isNotEmpty) 'fcm_token': token,
@@ -77,6 +80,18 @@ class PushRepository {
       await api.post('/app/push/opened/',
           data: {'campaign_id': int.tryParse(campaignId), 'recipient_id': int.tryParse(recipientId)}, options: _opts);
     } catch (_) {}
+  }
+
+  /// "Remind me later": when the offer will come back, or null when that did not work.
+  Future<DateTime?> remindLater(int recipientId) async {
+    try {
+      final res = await api.post('/app/push/remind/', data: {'recipient_id': recipientId}, options: _opts);
+      final body = res.data;
+      final data = body is Map ? body['data'] : null;
+      return DateTime.tryParse('${data is Map ? data['remind_at'] : ''}');
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Logout: the phone stops receiving the previous user's pushes.
@@ -107,6 +122,7 @@ class PushManager {
     this.onInboxChanged,
     this.onInAppBanner,
     this.onForceLogout,
+    this.handleLaunchTap,
     DeviceFactsReader? deviceFacts,
   })  : _messaging = messaging,
         _repo = repository,
@@ -134,6 +150,9 @@ class PushManager {
   /// The server signed this phone out (admin or another device): clear the session and go to login.
   final void Function()? onForceLogout;
 
+  /// Asks whether the app was opened by tapping a notification it had posted itself (Android).
+  final Future<void> Function()? handleLaunchTap;
+
   final List<StreamSubscription<dynamic>> _subs = [];
   bool _started = false;
   bool available = false;
@@ -141,6 +160,7 @@ class PushManager {
   Future<void> start() async {
     if (_started) return;
     _started = true;
+    unawaited(handleLaunchTap?.call());
     available = await _messaging.initialize();
     if (!available) {
       // Push is off, but the device is still listed for admins (no token, notifications not allowed).
@@ -283,6 +303,7 @@ final pushManagerProvider = Provider<PushManager>((ref) {
     if (ref.read(isUserAuthenticatedProvider)) unawaited(ref.read(pushRepositoryProvider).reportOpened(campaignId, recipientId));
   };
   final manager = PushManager(
+    handleLaunchTap: NotificationService.instance.handleLaunchTap,
     messaging: ref.watch(pushMessagingProvider),
     repository: ref.watch(pushRepositoryProvider),
     installedReader: ref.watch(installedAppReaderProvider),
@@ -359,6 +380,11 @@ final pushManagerProvider = Provider<PushManager>((ref) {
       ref.read(authProvider.notifier).forceUnauthenticated();
     },
   );
+  final offers = OfferActions(ref: ref, repository: ref.watch(pushRepositoryProvider), openRoute: manager.onNavigate);
+  NotificationService.onOffer = offers.handle;
+  ref.listen<bool>(isUserAuthenticatedProvider, (_, signedIn) {
+    if (signedIn) offers.flushOpened();
+  });
   ref.onDispose(manager.dispose);
   return manager;
 });

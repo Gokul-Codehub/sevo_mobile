@@ -8,7 +8,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.GeneratedPluginRegistrant
 
-class MainActivity : FlutterActivity() {
+/**
+ * The app's only screen host. The home-screen icons are the `<activity-alias>` entries in the manifest (the normal one is
+ * still called MainActivity), so the icon can change for a festival - see [AppIconSwitcher].
+ */
+class SevoActivity : FlutterActivity() {
     companion object {
         private const val KEY_SAVED_AT = "sevoniq_saved_at"
         /** A comeback within this time is the same visit, not a new launch. */
@@ -28,6 +32,7 @@ class MainActivity : FlutterActivity() {
         val savedAt = savedInstanceState?.getLong(KEY_SAVED_AT, 0L) ?: 0L
         val age = System.currentTimeMillis() - savedAt
         restoredFromBackground = savedAt > 0L && age in 0..RESTORE_WINDOW_MS
+        AppIconSwitcher.watch(application)
         super.onCreate(savedInstanceState)
         requestHighestRefreshRate()
     }
@@ -35,6 +40,11 @@ class MainActivity : FlutterActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(KEY_SAVED_AT, System.currentTimeMillis())
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) AppIconSwitcher.onAppClosed(applicationContext)
     }
 
     override fun onResume() {
@@ -65,7 +75,7 @@ class MainActivity : FlutterActivity() {
                 window.attributes = params
             }
         } catch (t: Throwable) {
-            Log.w("MainActivity", "Could not request a higher refresh rate: ${t.message}")
+            Log.w("SevoActivity", "Could not request a higher refresh rate: ${t.message}")
         }
     }
 
@@ -73,10 +83,22 @@ class MainActivity : FlutterActivity() {
         try {
             GeneratedPluginRegistrant.registerWith(flutterEngine)
         } catch (t: Throwable) {
-            Log.e("MainActivity", "Failed to register plugins safely: ${t.message}", t)
+            Log.e("SevoActivity", "Failed to register plugins safely: ${t.message}", t)
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sevoniq/launch").setMethodCallHandler { call, result ->
             if (call.method == "wasRestored") result.success(restoredFromBackground) else result.notImplemented()
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sevoniq/app_icon").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(
+                    mapOf("current" to AppIconSwitcher.current(applicationContext), "supported" to AppIconSwitcher.supported(applicationContext))
+                )
+                "setSchedules" -> {
+                    AppIconSwitcher.saveSchedules(applicationContext, call.arguments as? String ?: "[]")
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
         }
     }
 }

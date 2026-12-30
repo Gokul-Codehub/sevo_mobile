@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/loading/load_queue.dart';
 import '../../core/services/connectivity_service.dart';
 
 /// Mounted once above the entire routed app (see main.dart's
@@ -28,6 +29,10 @@ class ConnectivityGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(connectivityStatusProvider);
     final isOffline = status.valueOrNull == false;
+    // Back online: pages that could not load try again by themselves.
+    ref.listen<AsyncValue<bool>>(connectivityStatusProvider, (previous, next) {
+      if (previous?.valueOrNull == false && next.valueOrNull == true) BackOnline.announce();
+    });
 
     return Stack(
       children: [

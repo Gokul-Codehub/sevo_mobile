@@ -1,7 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart' show CacheManager, Config;
+import 'package:flutter_cache_manager/flutter_cache_manager.dart' show CacheManager;
 import 'package:flutter/material.dart';
 
+import '../../core/storage/app_cache.dart';
 import '../../core/utils/image_url_helper.dart';
 import '../theme/app_colors.dart';
 import 'common_widgets.dart';
@@ -54,9 +55,7 @@ class AppRemoteImage extends StatelessWidget {
   // after, so a cold-start hiccup doesn't take an image down permanently.
   // The default image cache keeps only 200 files, so a catalog this size kept pushing earlier pictures out and
   // downloading them again. This one holds 1000 for 30 days: a picture is downloaded once, then read from the phone.
-  static final CacheManager imageCache = CacheManager(
-    Config('sevoImages', stalePeriod: const Duration(days: 30), maxNrOfCacheObjects: 1000),
-  );
+  static final CacheManager imageCache = AppCache.pictures;
 
   static final Map<String, DateTime> _recentlyFailedUrls = {};
   static const Duration _failureCooldown = Duration(seconds: 45);
@@ -160,11 +159,12 @@ class AppRemoteImage extends StatelessWidget {
       // exactly width x height, which squashed or stretched any photo whose shape differed from the tile (so
       // "cover" had nothing left to crop and category photos looked oblong). One side keeps the true proportions;
       // the 1.6x margin keeps a landscape photo sharp once it is cropped to a square tile.
+      final byHeight = !(width != null && width!.isFinite) && height != null && height!.isFinite;
+      final targetCacheHeight = byHeight ? (height! * dpr * 1.6).round() : null;
+      // No size given (a banner filling its place): never more than the screen can show. A full upload of 3000 px took
+      // up to 30 MB of memory for one banner.
       final targetCacheWidth =
-          width != null && width!.isFinite ? (width! * dpr * 1.6).round() : null;
-      final targetCacheHeight = targetCacheWidth == null && height != null && height!.isFinite
-          ? (height! * dpr * 1.6).round()
-          : null;
+          byHeight ? null : ((width != null && width!.isFinite ? width! : MediaQuery.sizeOf(context).width) * dpr * 1.6).round();
 
       // Primary: Try live production network image
       imageContent = CachedNetworkImage(
@@ -190,6 +190,7 @@ class AppRemoteImage extends StatelessWidget {
             debugPrint('  URL: $url');
             debugPrint('  -> Using semantic placeholder (will retry after ${_failureCooldown.inSeconds}s)');
           }
+          if (_recentlyFailedUrls.length > 200) _recentlyFailedUrls.clear();
           _recentlyFailedUrls[url] = DateTime.now();
           // A picture that cannot be loaded (bad link, server error) shows the default icon, same as no picture.
           return _buildPlaceholder();

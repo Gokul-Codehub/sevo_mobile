@@ -12,8 +12,10 @@ import 'core/services/booking_notification_watcher.dart';
 import 'core/services/customer_notification_watcher.dart';
 import 'core/utils/app_logger.dart';
 import 'core/services/update_cache_reset.dart';
+import 'core/storage/app_cache.dart';
+import 'core/splash/festival_splash_store.dart';
 import 'core/utils/restart_widget.dart';
-import 'features/auth/domain/auth_models.dart' show AuthState, AuthUnauthenticated;
+import 'features/auth/domain/auth_models.dart' show AuthAuthenticated, AuthLoading, AuthState, AuthUnauthenticated;
 import 'features/auth/domain/auth_notifier.dart' show authProvider;
 import 'core/analytics/analytics_manager.dart';
 import 'core/analytics/performance_monitor.dart';
@@ -25,6 +27,8 @@ import 'core/push/launch_gate.dart';
 import 'core/push/push_manager.dart';
 import 'features/app_update/presentation/app_update_gate.dart';
 import 'features/booking/presentation/widgets/cart_zone_guard.dart';
+import 'features/home/data/home_studio_repository.dart' show homeStudioPageProvider;
+import 'features/stores/data/stores_repository.dart' show storesProvider;
 import 'routing/app_router.dart';
 import 'shared/layout/responsive.dart';
 import 'shared/theme/app_theme.dart';
@@ -101,8 +105,10 @@ void _installDiagnosticErrorHandlers() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppCache.instance.start();
   // Coming back after Android closed the app in the background is the same visit, not a new launch.
-  await LaunchGate.detectRestore();
+  // At the same time, look for a festival splash already on the phone (a small local file, never the network).
+  await Future.wait<void>([LaunchGate.detectRestore(), FestivalSplashStore.instance.loadForLaunch()]);
   // First start after an update: clear cached copies of server data (never the login, cart or address).
   await UpdateCacheReset.runIfUpdated();
   // Release builds must not write auth/API traces to the device log.
@@ -174,6 +180,15 @@ class CalServicesApp extends ConsumerWidget {
     ref.listen<AuthState>(authProvider, (prev, next) {
       if (next is AuthUnauthenticated && next.sessionExpired) {
         RestartWidget.restartApp(context, skipSplash: true, notice: 'Your session has expired. Please sign in again.');
+      }
+      // Somebody signed in: pages and stores saved for a guest (or another account) may differ, so ask again.
+      final before = prev is AuthAuthenticated ? prev.user.id : null;
+      if (prev != null && prev is! AuthLoading && next is AuthAuthenticated && next.user.id != before) {
+        unawaited(AppCache.instance.forgetAudience().then((_) {
+          if (!context.mounted) return;
+          ref.invalidate(homeStudioPageProvider);
+          ref.invalidate(storesProvider);
+        }));
       }
     });
 

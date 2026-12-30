@@ -1,3 +1,5 @@
+import '../app_icon/app_icon_manager.dart';
+import '../app_icon/app_icon_schedule.dart';
 import '../l10n/locale_controller.dart';
 import 'dart:async';
 
@@ -6,11 +8,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
 
 import '../../shared/theme/app_colors.dart';
+import '../splash/festival_splash.dart';
+import '../splash/festival_splash_store.dart';
 import '../../routing/app_router.dart' show appRouterProvider, rootNavigatorKey;
 import '../../shared/utils/app_toast.dart';
 import '../network/network_state.dart';
 import '../network/session_interceptors.dart';
-import '../network/api_client.dart' show apiClientProvider;
+import '../network/api_client.dart' show ApiClient, apiClientProvider;
+import '../storage/app_cache.dart';
 import '../analytics/analytics_manager.dart';
 import 'announcement_host.dart';
 import 'crash_reporting.dart';
@@ -39,6 +44,7 @@ class _FoundationGateState extends ConsumerState<FoundationGate> with WidgetsBin
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SessionNotice.message.addListener(_showSessionNotice);
+    AppIconManager.instance.navigatorKey = rootNavigatorKey;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(ref.read(foundationControllerProvider.notifier).start());
@@ -66,7 +72,9 @@ class _FoundationGateState extends ConsumerState<FoundationGate> with WidgetsBin
       final dynamic last = config.last;
       // A screen opened with push() keeps its own location inside an "imperative" match.
       final dynamic list = last.runtimeType.toString().contains('Imperative') ? last.matches : config;
-      InAppMessagingManager.instance.setLocation((list.uri as Uri).path);
+      final path = (list.uri as Uri).path;
+      InAppMessagingManager.instance.setLocation(path);
+      AppIconManager.instance.setLocation(path);
     } catch (e) {
       AppLogger.d('[SWALLOWED]', 'foundation_gate:67 $e'); // best-effort; logged in debug builds only
     }
@@ -94,6 +102,7 @@ class _FoundationGateState extends ConsumerState<FoundationGate> with WidgetsBin
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     if (lifecycle == AppLifecycleState.resumed) {
       unawaited(ref.read(foundationControllerProvider.notifier).refresh(FoundationRefresh.resume));
+      unawaited(AppIconManager.instance.refresh());
     }
   }
 
@@ -115,10 +124,24 @@ class _FoundationGateState extends ConsumerState<FoundationGate> with WidgetsBin
       } catch (e) {
         AppLogger.d('[SWALLOWED]', 'foundation_gate:110 $e'); // best-effort; logged in debug builds only
       }
+      AppCache.instance.setAdminMemory(next.intSetting('image_memory_mb'));
+      unawaited(AppCache.instance.applyAdminVersion(next.intSetting('cache_version')).then((cleared) {
+        if (cleared) ApiClient.bypassSaved(const Duration(seconds: 10));
+      }));
     });
     ref.listen<bool>(
       foundationControllerProvider.select((s) => s.config.boolSetting('analytics_enabled')),
       (previous, next) => AnalyticsManager.instance.setRemoteEnabled(next),
+    );
+    // Festival app icon on the phone's home screen, on the dates set in the admin portal.
+    ref.listen<List<AppIconSchedule>?>(
+      foundationControllerProvider.select((s) => s.config.appIcons),
+      (previous, next) => unawaited(AppIconManager.instance.setSchedules(next)),
+    );
+    // Festival splash screens: downloaded now, shown from the next start.
+    ref.listen<List<FestivalSplash>?>(
+      foundationControllerProvider.select((s) => s.config.splashes),
+      (previous, next) => unawaited(FestivalSplashStore.instance.sync(next)),
     );
     // Remote switch for Firebase In-App Messaging (pop-ups made in Firebase Console).
     ref.listen<bool>(

@@ -2,6 +2,7 @@ import '../../../../core/utils/restart_widget.dart';
 import '../../../auth/domain/auth_return.dart';
 import '../../../../core/l10n/locale_controller.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../../core/storage/app_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import '../../../../shared/utils/app_toast.dart';
 import '../../../../shared/utils/input_validators.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../auth/domain/auth_models.dart';
+import '../widgets/free_up_space_dialog.dart';
 import '../../../auth/domain/auth_notifier.dart';
 
 /// Screen 20: Profile & Account Management
@@ -162,7 +164,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 110),
+                padding: EdgeInsets.fromLTRB(14, 6, 14, 24 + MediaQuery.paddingOf(context).bottom),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -235,6 +237,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         onTap: () => AppToast.show(
                             context, 'Light is the only theme available right now.',
                             type: AppToastType.info),
+                      ),
+                      _MenuRow(
+                        icon: Icons.cleaning_services_outlined,
+                        label: 'Free up space',
+                        onTap: () => showFreeUpSpaceDialog(context),
                       ),
                       _MenuRow(
                         icon: Icons.verified_user_outlined,
@@ -342,6 +349,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           user.profilePictureUrl!.isNotEmpty
                       ? CachedNetworkImage(
                           imageUrl: user.profilePictureUrl!,
+                          cacheManager: AppCache.personalPictures,
+                          memCacheWidth: 320,
                           width: 80,
                           height: 80,
                           fit: BoxFit.cover,

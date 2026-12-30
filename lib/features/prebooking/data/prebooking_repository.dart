@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
@@ -6,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
+import '../../auth/domain/auth_notifier.dart' show authLoadingProvider, signedInUserIdProvider;
 import 'prebooking_models.dart';
+import '../domain/prebook_search.dart' show PreBookSearchAnswer;
 import '../domain/prebooking_cart.dart';
 
 /// What the review screen sends: the same body for a cash booking and for starting an online payment.
@@ -44,6 +48,16 @@ class PreBookingRepository {
     try {
       final r = await api.get('/orders/prebooking/products/');
       return ResponseNormalizer.extract(r, PreBookCategory.parseList);
+    } on Exception catch (e) {
+      return Failure(_err(e));
+    }
+  }
+
+  /// Which products of [products] answer a text typed in the page's search box.
+  Future<Result<PreBookSearchAnswer>> search(String query) async {
+    try {
+      final r = await api.get('/orders/prebooking/search/', queryParameters: {'q': query});
+      return ResponseNormalizer.extract(r, PreBookSearchAnswer.fromJson);
     } on Exception catch (e) {
       return Failure(_err(e));
     }
@@ -128,6 +142,10 @@ class PreBookingRepository {
 
 final preBookingRepositoryProvider = Provider<PreBookingRepository>((ref) => PreBookingRepository(ref.watch(apiClientProvider)));
 
+/// Is anything open for pre-order? Null until the list was read once. The bottom bar's Pre-order button hides on false.
+/// Set by [preBookProductsProvider], so the bar never has to load (or keep alive) the product list itself.
+final preOrderOpenProvider = StateProvider<bool?>((ref) => null);
+
 /// Everything the admin made pre-bookable, grouped by category. Empty (never an error) when the feature is off.
 final preBookProductsProvider = FutureProvider.autoDispose<List<PreBookCategory>>((ref) async {
   final link = ref.keepAlive();
@@ -138,6 +156,7 @@ final preBookProductsProvider = FutureProvider.autoDispose<List<PreBookCategory>
       // Keep the Pre Booking basket honest: products the admin removed leave it, changed prices are refreshed.
       Future<void>.microtask(() {
         try {
+          ref.read(preOrderOpenProvider.notifier).state = data.any((c) => c.products.isNotEmpty);
           final message = ref.read(preBookCartProvider.notifier).reconcile(data).message;
           if (message != null) ref.read(preBookSyncNoticeProvider.notifier).state = message;
         } catch (_) {} // the provider may already be gone; the basket is then simply left as it was
@@ -153,6 +172,10 @@ final preBookProductsProvider = FutureProvider.autoDispose<List<PreBookCategory>
 
 /// The customer's own Pre Bookings, newest first.
 final myPreBookingsProvider = FutureProvider.autoDispose<List<PreBooking>>((ref) async {
+  // Asked again when somebody signs in; a refusal from before the login is not kept.
+  final signedIn = ref.watch(signedInUserIdProvider) != null;
+  if (ref.watch(authLoadingProvider)) return Completer<List<PreBooking>>().future;
+  if (!signedIn) return const <PreBooking>[];
   final result = await ref.watch(preBookingRepositoryProvider).mine();
   switch (result) {
     case Success(:final data):

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/loading/load_queue.dart';
 import '../../../../core/network/network_state.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/branded_loading_screen.dart';
@@ -13,10 +14,10 @@ import '../../../../core/utils/app_logger.dart';
 
 /// How long the shape-of-Home skeleton is shown before the branded loader takes over (a load longer than this is
 /// unusual, so only then does the full-screen splash appear).
-const Duration homeSkeletonFor = Duration(seconds: 6);
+const Duration homeSkeletonFor = LoadingRules.skeletonFor;
 
 /// How long Home may sit on the full-screen loader before it says it is still trying and offers Retry.
-const Duration homeSlowLoadAfter = Duration(seconds: 20);
+const Duration homeSlowLoadAfter = LoadingRules.slowAfter;
 
 /// Whether Home has nothing at all to show yet: no homepage settings and no categories.
 bool homeHasNothingLoaded({required bool hasHomepageConfig, required bool hasCategories}) => !hasHomepageConfig && !hasCategories;

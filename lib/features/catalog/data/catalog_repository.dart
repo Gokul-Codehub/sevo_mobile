@@ -223,7 +223,10 @@ class CatalogRepository {
       final cacheKey = _cacheKey(resolvedId, canonicalSlug, subcategorySlug);
       if (result is Success<List<ServiceItem>>) {
         if (result.data.isNotEmpty) {
-          _lastKnownGoodByKey[cacheKey] = result.data;
+          _lastKnownGoodByKey
+            ..remove(cacheKey)
+            ..[cacheKey] = result.data;
+          if (_lastKnownGoodByKey.length > 60) _lastKnownGoodByKey.remove(_lastKnownGoodByKey.keys.first); // the oldest
           return result;
         }
         final previous = _lastKnownGoodByKey[cacheKey];

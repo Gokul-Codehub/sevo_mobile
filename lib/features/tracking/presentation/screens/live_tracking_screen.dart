@@ -4,6 +4,7 @@ import '../widgets/work_photos_card.dart';
 import '../../../../core/analytics/analytics_manager.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../../core/storage/app_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -986,6 +987,8 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                             child: (technicianPhoto != null && technicianPhoto.isNotEmpty)
                                 ? CachedNetworkImage(
                                     imageUrl: technicianPhoto,
+                                    cacheManager: AppCache.personalPictures,
+                                    memCacheWidth: 200,
                                     width: 48,
                                     height: 48,
                                     fit: BoxFit.cover,

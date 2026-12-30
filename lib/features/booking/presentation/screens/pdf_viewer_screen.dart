@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/utils/app_toast.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 /// Opens a PDF already written to [filePath] (invoice, receipt...) inside the app, with Download (save to the
 /// phone) and Share in the app bar.
@@ -109,7 +110,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
                 ),
               ),
             )
-          : Stack(
+          // A document cannot scroll clear of the bar by itself, so it ends above it.
+          : AboveNavBar(
+              child: Stack(
               children: [
                 PdfViewPinch(
                   controller: _controller!,
@@ -129,6 +132,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
                     ),
                   ),
               ],
+            ),
             ),
     );
   }

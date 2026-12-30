@@ -16,7 +16,7 @@ class PreBookCartBanner extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Semantics(
         button: true,
-        label: 'Out of stock or need it in bulk? Pre-order fruits and vegetables. Pay after delivery.',
+        label: 'Out of stock or need it in bulk? Pre-order fruits and vegetables.',
         child: GestureDetector(
           onTap: () => context.push('/prebooking'),
           child: ClipRRect(

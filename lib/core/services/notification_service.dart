@@ -1,16 +1,30 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../routing/app_router.dart' show rootNavigatorKey;
 import '../push/launch_gate.dart';
+import '../push/offer_push.dart';
 import '../utils/app_logger.dart';
 import '../utils/external_link.dart';
+
+/// A notification button that works without opening the app: "Next" of the product carousel. Runs in the background.
+@pragma('vm:entry-point')
+Future<void> sevoNotificationAction(NotificationResponse response) async {
+  if (response.actionId != OfferPush.nextAction) return;
+  final offer = OfferPush.fromPayload(response.payload);
+  if (offer == null) return;
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  await NotificationService.instance.showOffer(offer.next(), again: true);
+}
 
 /// Posts real notifications to the device's system notification center
 /// (Android status bar / notification shade, iOS Notification Center) for
@@ -95,6 +109,7 @@ class NotificationService {
       await _plugin.initialize(
         initSettings,
         onDidReceiveNotificationResponse: _onNotificationTapped,
+        onDidReceiveBackgroundNotificationResponse: sevoNotificationAction,
       );
 
       const androidChannel = AndroidNotificationChannel(
@@ -131,6 +146,16 @@ class NotificationService {
           AndroidNotificationChannel(c.$1, c.$2, description: c.$3, importance: c.$4),
         );
       }
+      // Offers that pop up at the top of the screen. The older "promotions" channel is silent and Android never lets an app
+      // make a channel louder, so this is a new one. A customer who blocked the old one keeps offers blocked here too.
+      final channels = await androidImpl?.getNotificationChannels() ?? const <AndroidNotificationChannel>[];
+      final blocked = channels.any((c) => c.id == 'promotions' && c.importance == Importance.none);
+      await androidImpl?.createNotificationChannel(AndroidNotificationChannel(
+        offersChannelId,
+        'Offers and deals',
+        description: 'Coupons and deals (only if you want offers)',
+        importance: blocked ? Importance.none : Importance.high,
+      ));
       // Quiet channel for the always-on "your order is on the way" card: it is updated in place (no repeat sound).
       await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
         _liveChannelId,
@@ -164,10 +189,54 @@ class NotificationService {
   /// notification (payload `web:<claimExpiryMillis>|<web path>`).
   void Function(String webPath, DateTime? claimExpiresAt)? webLinkHandler;
 
+  /// The server names this channel in offers to apps that have it (admin page: "Pop-up offers channel from Android build").
+  static const offersChannelId = 'offers_popup';
+
+  /// Set by the push manager: opens an offer, or does what its button says ([actionId] is null for a normal tap).
+  static void Function(OfferPush offer, String? actionId)? get onOffer => _onOffer;
+  static void Function(OfferPush offer, String? actionId)? _onOffer;
+  static (OfferPush, String?)? _earlyOffer; // tapped before the app was ready
+  static set onOffer(void Function(OfferPush offer, String? actionId)? handler) {
+    _onOffer = handler;
+    final early = _earlyOffer;
+    if (handler == null || early == null) return;
+    _earlyOffer = null;
+    handler(early.$1, early.$2);
+  }
+
+  bool _launchTapHandled = false;
+
+  /// The app was closed and the customer opened it by tapping a notification the app itself had posted. Android then only
+  /// tells us when asked, so without this the tap would just open Home. Call once, after the handlers are set.
+  Future<void> handleLaunchTap() async {
+    if (_launchTapHandled || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    _launchTapHandled = true;
+    // Android bringing the app back after closing it in the background repeats the old tap: not a new one.
+    if (LaunchGate.wasRestored) return;
+    try {
+      if (!_initialized) await initialize();
+      final details = await _plugin.getNotificationAppLaunchDetails();
+      final response = details?.notificationResponse;
+      if (details?.didNotificationLaunchApp == true && response != null) _onNotificationTapped(response);
+    } catch (e) {
+      AppLogger.d('[SWALLOWED]', 'notification_service launch tap $e');
+    }
+  }
+
   /// Set by the push manager: counts a campaign tap on the server (campaign id, recipient id).
   static void Function(String campaignId, String recipientId)? onCampaignOpened;
 
   void _onNotificationTapped(NotificationResponse response) {
+    final offer = OfferPush.fromPayload(response.payload);
+    if (offer != null) {
+      final handler = _onOffer;
+      if (handler == null) {
+        _earlyOffer = (offer, response.actionId);
+      } else {
+        handler(offer, response.actionId);
+      }
+      return;
+    }
     var route = response.payload?.replaceAll(_srvMark, '');
     if (route == null || route.isEmpty) return;
     final parts = route.split('\u0001'); // route, then campaign id and recipient id when it came from a campaign
@@ -410,6 +479,58 @@ class NotificationService {
       );
     } catch (e) {
       debugPrint('[NotificationService] Failed to show notification: $e');
+    }
+  }
+
+  /// Shows an offer the server sent as data: the whole text, picture, buttons, countdown and carousel. [again] is the same
+  /// offer with its next picture: it replaces the card without a sound.
+  Future<void> showOffer(OfferPush offer, {bool again = false}) async {
+    final now = DateTime.now();
+    if (offer.ended(now)) return;
+    if (!again && !offer.isTest && !claim(offer.eventKey)) return;
+    if (!_initialized) await initialize();
+    final url = offer.imageUrl;
+    final picture = url == null ? null : await _downloadPicture(url);
+    final ends = offer.endsAt;
+    final slides = offer.slides.length;
+    final buttons = offer.buttons;
+    try {
+      await _plugin.show(
+        offer.notificationId,
+        offer.title,
+        offer.caption,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            offer.isNotice ? 'sevo_default' : offersChannelId,
+            offer.isNotice ? 'SevoNiq notifications' : 'Offers and deals',
+            importance: Importance.high,
+            priority: Priority.high,
+            onlyAlertOnce: again,
+            when: offer.showCountdown ? ends!.millisecondsSinceEpoch : null,
+            usesChronometer: offer.showCountdown,
+            chronometerCountDown: offer.showCountdown,
+            timeoutAfter: ends?.difference(now).inMilliseconds, // gone by itself when the sale is over
+            category: AndroidNotificationCategory.promo,
+            styleInformation: picture == null
+                ? BigTextStyleInformation(offer.caption, contentTitle: offer.title)
+                : BigPictureStyleInformation(
+                    FilePathAndroidBitmap(picture),
+                    contentTitle: offer.title,
+                    summaryText: offer.caption,
+                    hideExpandedLargeIcon: true,
+                  ),
+            actions: [
+              if (slides > 1)
+                AndroidNotificationAction(OfferPush.nextAction, 'Next (${offer.slide % slides + 1}/$slides)', cancelNotification: false),
+              for (var i = 0; i < buttons.length; i++) AndroidNotificationAction('b$i', buttons[i].label, showsUserInterface: true),
+            ],
+          ),
+          iOS: const DarwinNotificationDetails(),
+        ),
+        payload: offer.payload,
+      );
+    } catch (e) {
+      debugPrint('[NotificationService] Failed to show offer: $e');
     }
   }
 

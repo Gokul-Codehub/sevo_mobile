@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/booking/domain/booking_models.dart';
 import '../../features/booking/domain/booking_providers.dart';
 import '../../features/notifications/domain/notification_providers.dart';
+import '../../features/auth/domain/auth_notifier.dart' show currentUserProvider;
 import '../../features/orders/data/grocery_orders_repository.dart';
+import '../../features/orders/domain/checkout_cleanup.dart';
 import 'notification_service.dart';
 
 /// Mounted once at the app root (see main.dart) — watches the customer's
@@ -97,6 +99,8 @@ class _BookingNotificationWatcherState
     _pollTimer = Timer.periodic(wanted, (_) {
       ref.invalidate(myBookingsProvider(null));
       ref.invalidate(groceryOrdersProvider);
+      // An order that turned up late (bank slow, app closed while paying): its products leave the cart.
+      unawaited(ref.read(checkoutCleanupProvider).check());
     });
   }
 
@@ -207,6 +211,7 @@ class _BookingNotificationWatcherState
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.invalidate(myBookingsProvider(null));
+      unawaited(ref.read(checkoutCleanupProvider).check());
     }
   }
 
@@ -263,6 +268,10 @@ class _BookingNotificationWatcherState
 
   @override
   Widget build(BuildContext context) {
+    // As soon as the account is known after a start: was something paid for when the app was closed?
+    ref.listen(currentUserProvider, (_, user) {
+      if (user != null) unawaited(ref.read(checkoutCleanupProvider).check());
+    });
     ref.listen<AsyncValue<List<GroceryOrder>>>(groceryOrdersProvider, (previous, next) {
       final orders = next.valueOrNull;
       if (orders != null) _syncOrderCards(orders);

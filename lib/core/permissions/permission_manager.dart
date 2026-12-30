@@ -138,6 +138,7 @@ class PermissionManager {
 
   static Future<bool> _defaultRationale(BuildContext context, PermissionRationale r) async {
     final ok = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       showDragHandle: true,
       builder: (ctx) => _Sheet(icon: r.icon, title: r.title, body: r.body, primary: ctx.l10n.permContinue, secondary: ctx.l10n.permNotNow),
@@ -147,6 +148,7 @@ class PermissionManager {
 
   static Future<bool> _defaultSettings(BuildContext context, PermissionRationale r) async {
     final ok = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       showDragHandle: true,
       builder: (ctx) => _Sheet(icon: Icons.settings_rounded, title: ctx.l10n.permNeeded, body: r.settingsHint, primary: ctx.l10n.permOpenSettings, secondary: ctx.l10n.permCancel),

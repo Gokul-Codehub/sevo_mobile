@@ -13,6 +13,7 @@ import '../../../shared/widgets/state_widgets.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../data/grocery_orders_repository.dart';
 import '../data/order_returns_repository.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 const _green = AppColors.swatch1B7F4B;
 
@@ -48,7 +49,7 @@ class OrderReturnsCard extends ConsumerWidget {
           const Text('Returns & refunds', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.navy)),
           const SizedBox(height: 10),
           for (var i = 0; i < returns.length; i++)
-            FadeSlideIn(index: i, child: _ReturnRow(returns[i])),
+            FadeSlideIn(index: i, child: _ReturnRow(returns[i], orderNumber: order.orderNumber)),
           if (order.canReturn) ...[
             if (returns.isNotEmpty) const SizedBox(height: 6),
             PressScale(
@@ -188,8 +189,9 @@ class _ReturnTimeline extends StatelessWidget {
 }
 
 class _ReturnRow extends StatelessWidget {
-  const _ReturnRow(this.r);
+  const _ReturnRow(this.r, {required this.orderNumber});
   final ReturnRequest r;
+  final String orderNumber;
 
   @override
   Widget build(BuildContext context) {
@@ -209,16 +211,113 @@ class _ReturnRow extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 4),
-        Text([r.reasonLabel, if (r.refundAmount > 0) _rupees(r.refundAmount)].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        Text([r.reasonLabel, if (r.refundAmount > 0 && r.stage != ReturnStage.cancelled) _rupees(r.refundAmount)].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         if (r.refundNote.isNotEmpty) Text(r.refundNote, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: r.refundStatus.toUpperCase() == 'REFUNDED' ? _green : AppColors.amber700)),
         if (r.stage == ReturnStage.rejected && r.rejectionReason.isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text('Reason: ${r.rejectionReason}', style: const TextStyle(fontSize: 12, color: AppColors.red800))),
         if (r.pickup != null) _PickupInfo(r.pickup!),
         if (r.timeline.length > 1) _ReturnTimeline(r.timeline),
         if (r.createdAt != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Requested ${formatDmyTime(r.createdAt!)}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))),
+        if (r.canCancel) _CancelReturnButton(returnNumber: r.returnNumber, orderNumber: orderNumber),
       ]),
     );
   }
+}
+
+/// "Cancel return", shown until the items are collected.
+class _CancelReturnButton extends ConsumerStatefulWidget {
+  const _CancelReturnButton({required this.returnNumber, required this.orderNumber});
+  final String returnNumber;
+  final String orderNumber;
+
+  @override
+  ConsumerState<_CancelReturnButton> createState() => _CancelReturnButtonState();
+}
+
+class _CancelReturnButtonState extends ConsumerState<_CancelReturnButton> {
+  bool _busy = false;
+
+  Future<void> _cancel() async {
+    final reason = await _askCancelReturnReason(context);
+    if (reason == null || !mounted) return;
+    setState(() => _busy = true);
+    final result = await ref.read(orderReturnsRepositoryProvider).cancel(widget.returnNumber, reason: reason);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    switch (result) {
+      case Success():
+        AppToast.show(context, 'Your return is cancelled. Please keep the items.', type: AppToastType.success);
+      case Failure(:final error):
+        AppToast.show(context, ErrorManager.present(error).body, type: AppToastType.error);
+    }
+    // Also after a refusal: the items may have been collected meanwhile, so show where the return really is.
+    ref.invalidate(orderReturnsProvider(widget.orderNumber));
+    ref.invalidate(groceryOrderProvider(widget.orderNumber));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: SizedBox(
+          width: double.infinity,
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.red800,
+              side: const BorderSide(color: Color(0xFFFFCDD2)),
+              minimumSize: const Size(0, 42),
+            ),
+            onPressed: _busy ? null : _cancel,
+            child: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Cancel return'),
+          ),
+        ),
+      );
+}
+
+/// Asks why; null when the customer keeps the return.
+Future<String?> _askCancelReturnReason(BuildContext context) {
+  const reasons = ['I changed my mind', 'The item is fine', 'I chose the wrong item', 'I cannot be home for the pickup', 'Other'];
+  var picked = reasons.first;
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: const Text('Cancel this return?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('You keep the items and there will be no refund. You can ask for a return again while the return period is open.'),
+              const SizedBox(height: 10),
+              const Text('Why are you cancelling?', style: TextStyle(fontWeight: FontWeight.w700)),
+              for (final r in reasons)
+                InkWell(
+                  onTap: () => setLocal(() => picked = r),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(children: [
+                      Icon(picked == r ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 20, color: AppColors.navy),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(r)),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Keep return')),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.red800),
+            onPressed: () => Navigator.of(ctx).pop(picked),
+            child: const Text('Yes, cancel return'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Pick the items (and how many) to return, say why, and send the request.
@@ -344,8 +443,8 @@ class _ReturnRequestScreenState extends ConsumerState<ReturnRequestScreen> {
                   ),
                 ]),
               ),
-              SafeArea(
-                top: false,
+              AboveNavBar(
+                color: Colors.white,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   child: Row(children: [

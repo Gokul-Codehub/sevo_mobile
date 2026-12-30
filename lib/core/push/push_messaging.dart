@@ -6,7 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import '../foundation/firebase_bootstrap.dart';
 import '../services/notification_service.dart';
-import '../utils/external_link.dart';
+import 'offer_push.dart';
 
 /// A push message reduced to plain Dart (the manager never sees Firebase types, so it is testable
 /// and the rest of the app does not depend on the Firebase SDK).
@@ -56,31 +56,11 @@ Future<void> sevoFirebaseBackgroundHandler(RemoteMessage message) async {
   if (data['type'] == 'rich_campaign') await applyRichCampaign(data);
 }
 
-/// Shows a marketing push the server sent as data only (`type=rich_campaign`): title, a multi-line body (one offer per
-/// line), an optional banner `image_url` (https) and a `route`. Built here so the whole text and the banner are shown
-/// together, like the big grocery apps. `event_key` stops the same campaign showing twice.
-/// The tap handler needs to know which campaign message was tapped (to count opens): ids ride along after the route,
-/// separated by \u0001. Test sends (recipient 0) are not counted.
-String? _withCampaignIds(String route, Map<String, String> data) {
-  final c = int.tryParse(data['campaign_id'] ?? '') ?? 0;
-  final r = int.tryParse(data['recipient_id'] ?? '') ?? 0;
-  if (c <= 0 || r <= 0) return route.isEmpty ? null : route;
-  return '$route\u0001$c\u0001$r';
-}
-
+/// Shows a marketing push the server sent as data only (`type=rich_campaign`). Built here so the whole text, the banner,
+/// the buttons and the countdown show together, like the big grocery apps. See [OfferPush] for the data keys.
 Future<void> applyRichCampaign(Map<String, String> data) async {
-  final title = (data['title'] ?? '').trim();
-  if (title.isEmpty) return;
-  final image = (data['image_url'] ?? '').trim();
-  final route = (data['route'] ?? '').trim();
-  final key = (data['event_key'] ?? '').trim();
-  await NotificationService.instance.show(
-    title: title,
-    body: data['body'] ?? '',
-    routePayload: _withCampaignIds((route.startsWith('/') || isExternalLink(route)) ? route : '', data),
-    dedupeKey: key.isEmpty ? null : key,
-    imageUrl: image.startsWith('https://') ? image : null,
-  );
+  final offer = OfferPush.fromData(data);
+  if (offer != null) await NotificationService.instance.showOffer(offer);
 }
 
 /// Posts, updates or removes the always-on tracking card from a `live_status` push.

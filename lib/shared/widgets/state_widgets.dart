@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/errors/error_manager.dart';
 import '../theme/app_colors.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
+import 'slow_load_gate.dart' show RetryWhenOnline;
 
 /// Full-area error: icon, plain-language message and a Retry that re-runs the request.
 class ErrorState extends StatelessWidget {
@@ -32,8 +33,10 @@ class ErrorState extends StatelessWidget {
     return Center(
       child: Padding(
         padding: EdgeInsets.all(compact ? 16 : 28),
-        child: FadeSlideIn(
-          child: Column(
+        child: RetryWhenOnline(
+          onRetry: message.retryable ? onRetry : null,
+          child: FadeSlideIn(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               AttentionPulse(
@@ -60,6 +63,7 @@ class ErrorState extends StatelessWidget {
                 ),
               ],
             ],
+          ),
           ),
         ),
       ),

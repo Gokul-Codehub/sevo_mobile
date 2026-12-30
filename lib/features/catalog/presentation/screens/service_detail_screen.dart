@@ -18,6 +18,7 @@ import '../../../booking/domain/mason_rules.dart';
 import '../../domain/catalog_models.dart';
 import '../../domain/catalog_providers.dart';
 import '../../../../core/navigation/safe_back.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 part 'service_detail_screen_part2.dart';
 
@@ -123,9 +124,10 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
       // every ordinary load — SlowLoadGate only escalates to the branded
       // full-screen loader if this fetch is still running past its
       // threshold, which a normal service-detail request never hits.
-      loading: () => const SlowLoadGate(
-        skeleton: _ServiceDetailSkeleton(),
+      loading: () => SlowLoadGate(
+        skeleton: const _ServiceDetailSkeleton(),
         tagline: 'Fetching this service\'s details...',
+        onRetry: () => ref.invalidate(serviceDetailProvider(widget.serviceSlug)),
       ),
       error: (err, stackTrace) => Scaffold(
         backgroundColor: Colors.white,
@@ -778,8 +780,10 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
       ),
 
       // ── Sticky Bottom Bar ──
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+      bottomNavigationBar: AboveNavBar(
+        color: Colors.white,
+        child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
         decoration: BoxDecoration(
           color: Colors.white,
           border: const Border(
@@ -959,6 +963,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                 ],
               ),
       ),
+      ),
     );
   }
 
@@ -1036,8 +1041,9 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
 
     return Scaffold(
       backgroundColor: _pageBg,
-      body: ListView(
-        padding: EdgeInsets.zero,
+      body: Builder(
+        builder: (context) => ListView(
+        padding: EdgeInsets.only(bottom: 12 + MediaQuery.paddingOf(context).bottom),
         children: [
           // ── Hero ──
           Padding(
@@ -1506,12 +1512,13 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
           ),
         ],
       ),
+      ),
 
       // ── Floating bottom bar ──
-      bottomNavigationBar: Container(
+      extendBody: true,
+      bottomNavigationBar: AboveNavBar(child: Container(
         color: Colors.transparent,
-        padding: EdgeInsets.fromLTRB(
-            12, 6, 12, 12 + MediaQuery.of(context).padding.bottom * 0.5),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
           decoration: BoxDecoration(
@@ -1622,7 +1629,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 }

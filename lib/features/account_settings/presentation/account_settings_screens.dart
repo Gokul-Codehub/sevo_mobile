@@ -12,6 +12,7 @@ import '../../../shared/utils/app_toast.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/state_widgets.dart';
 import '../data/account_settings_repository.dart';
+import 'offer_preferences_screen.dart';
 import '../../../core/utils/app_logger.dart';
 
 String _ago(DateTime? t) {
@@ -89,7 +90,7 @@ class DevicesScreen extends ConsumerWidget {
           }
           final others = list.where((d) => !d.current).length;
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
             children: [
               FadeSlideIn(
                 child: Text(context.l10n.devicesIntro, style: const TextStyle(color: Colors.black54, fontSize: 13)),
@@ -212,7 +213,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+              padding: EdgeInsets.fromLTRB(28, 0, 28, 24 + MediaQuery.paddingOf(context).bottom),
               child: TextButton.icon(
                 onPressed: () => ph.openAppSettings(),
                 icon: const Icon(Icons.settings_outlined, size: 18),
@@ -233,7 +234,7 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
         data: (map) {
           final entries = kNotificationToggles.entries.toList();
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
             children: [
               FadeSlideIn(
                 child: Text(context.l10n.notifSettingsIntro, style: const TextStyle(color: Colors.black54, fontSize: 13)),
@@ -278,6 +279,16 @@ class _NotificationSettingsScreenState extends ConsumerState<NotificationSetting
                     },
                   ),
                 ),
+              FadeSlideIn(
+                index: entries.length + 1,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Choose your offers', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Subjects, how often, language and reminders', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.navy),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const OfferPreferencesScreen())),
+                ),
+              ),
             ],
           );
         },

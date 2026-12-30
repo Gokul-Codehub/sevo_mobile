@@ -56,7 +56,7 @@ class GroceryHubCategoryScreen extends StatelessWidget {
         builder: (context, constraints) {
           final cols = AppResponsive.productColumns(constraints.maxWidth);
           return GridView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+            padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + MediaQuery.paddingOf(context).bottom),
             itemCount: products.length,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: cols,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -13,16 +15,19 @@ import '../../addresses/domain/address_notifier.dart' show selectedAddressProvid
 import '../../addresses/presentation/widgets/location_sheet.dart' show showLocationSheet;
 import '../../auth/domain/auth_notifier.dart' show currentUserProvider;
 import '../../booking/domain/cart_notifier.dart' show isUserAuthenticatedProvider;
+import '../../booking/presentation/screens/cart_host_screen.dart' show cartTabProvider;
 import '../../catalog/data/marketplace_catalog_repository.dart' show deliveryPointProvider;
 import '../../orders/data/marketplace_online_payment.dart';
+import '../../orders/domain/checkout_cleanup.dart';
 import '../../payment/domain/payment_models.dart' show PaymentOrder;
 import '../../../shared/widgets/app_remote_image.dart';
 import '../../../shared/widgets/cart_fly.dart' show flyToBookings;
 import '../../catalog/data/marketplace_catalog_repository.dart' show marketplaceProductDetailProvider;
-import 'prebookings_view.dart' show openMyPreBookings;
+import 'prebookings_view.dart' show openPreBookingsFilterProvider;
 import '../data/prebooking_models.dart';
 import '../data/prebooking_repository.dart';
 import '../domain/prebooking_cart.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 const Color _green = Color(0xFF157038);
 const Color _page = Color(0xFFF6F8F6);
@@ -37,6 +42,8 @@ final _preBookSlotsProvider = FutureProvider.autoDispose<PreBookSlots>((ref) asy
   }
 });
 
+/// Pre-orders are paid online. Pay on delivery is only offered when the admin allows it (the server says so together
+/// with the slots, and refuses it otherwise).
 enum _Pay { cash, online }
 
 /// Step 2: delivery address, day and slot, payment - then book.
@@ -54,7 +61,7 @@ class PreBookingReviewScreen extends ConsumerStatefulWidget {
 class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen> {
   DateTime? _date;
   int? _slotId;
-  _Pay _pay = _Pay.cash;
+  _Pay _pay = _Pay.online;
   bool _busy = false;
   String? _error;
   final _addrKey = GlobalKey();
@@ -110,91 +117,141 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
       _busy = true;
       _error = null;
     });
+    if (!slots.codEnabled) _pay = _Pay.online; // the admin may have switched pay on delivery off meanwhile
+    // Everything the rest needs is taken now: the payment is a separate screen, and this page may be rebuilt or closed
+    // while the customer pays. The payment must still be confirmed and the bought products must still leave the cart.
+    final scope = ProviderScope.containerOf(context, listen: false);
+    final router = GoRouter.of(context);
     final repo = ref.read(preBookingRepositoryProvider);
+    final cart = ref.read(preBookCartProvider.notifier);
+    final cleanup = ref.read(checkoutCleanupProvider);
+    final launcher = ref.read(paymentLauncherProvider);
+    final user = ref.read(currentUserProvider);
+    final online = _pay == _Pay.online;
+    final bought = {for (final l in lines) l.product.sellerProductId: l.quantity};
     final req = PreBookRequest(
       address: _address,
       date: date,
       slotId: slotId,
       warehouseId: slots.warehouseId,
-      lines: [for (final l in lines) (sellerProductId: l.product.sellerProductId, quantity: l.quantity)],
+      lines: [for (final e in bought.entries) (sellerProductId: e.key, quantity: e.value)],
     );
+    final note = await cleanup.beginPreOrder(bought);
 
-    if (_pay == _Pay.cash) {
-      final r = await repo.createCash(req);
+    void stop(String? message) {
       if (!mounted) return;
-      switch (r) {
+      setState(() {
+        _busy = false;
+        _error = message;
+      });
+    }
+
+    Future<void> booked(PreBooking booking) async {
+      cart.removePurchased(bought);
+      scope.invalidate(myPreBookingsProvider);
+      if (mounted) {
+        _done(booking, lines.first, scope, router);
+      } else {
+        // This page is gone: show the new pre-order itself, so the customer sees that it worked.
+        scope.read(openPreBookingsFilterProvider.notifier).state = true;
+        router.go('/bookings');
+      }
+      await cleanup.done(CheckoutKind.preOrder);
+    }
+
+    if (!online) {
+      switch (await repo.createCash(req)) {
         case Success(:final data):
-          _done(data);
+          await booked(data);
         case Failure(:final error):
-          setState(() {
-            _busy = false;
-            _error = error.message;
-          });
+          // With no answer from the server the pre-order may exist: CheckoutCleanup keeps looking.
+          if (!_noAnswer(error)) await cleanup.notPlaced(note);
+          stop(error.message);
       }
       return;
     }
 
     // Online: server opens the payment, the gateway collects it, the server checks it and only then books.
     final started = await repo.startOnline(req);
-    if (!mounted) return;
     if (started is Failure<PreBookPaymentIntent>) {
-      setState(() {
-        _busy = false;
-        _error = started.error.message;
-      });
+      await cleanup.notPlaced(note);
+      stop(started.error.message);
       return;
     }
     final intent = (started as Success<PreBookPaymentIntent>).data;
-    final user = ref.read(currentUserProvider);
-    final completion = await ref.read(paymentLauncherProvider).launch(
-          PaymentOrder(
-            orderId: intent.razorpayOrderId,
-            amount: intent.amount,
-            amountInPaiseDirect: intent.amountPaise,
-            keyId: intent.keyId.isEmpty ? null : intent.keyId,
-          ),
-          name: user?.name ?? '',
-          email: user?.email ?? '',
-          phone: user?.phone ?? '',
-        );
-    if (!mounted) return;
+    if (!mounted) {
+      await cleanup.notPlaced(note); // the customer left before anything could be paid
+      return;
+    }
+    final completion = await launcher.launch(
+      PaymentOrder(
+        orderId: intent.razorpayOrderId,
+        amount: intent.amount,
+        amountInPaiseDirect: intent.amountPaise,
+        keyId: intent.keyId.isEmpty ? null : intent.keyId,
+      ),
+      name: user?.name ?? '',
+      email: user?.email ?? '',
+      phone: user?.phone ?? '',
+    );
     if (!completion.askServer) {
       // A gateway error (UPI left pending, bank timeout) can still end with money taken: the server then creates the
       // pre-order by itself a little later, so never invite a second payment without this warning.
-      if (!completion.cancelledByUser) ref.invalidate(myPreBookingsProvider);
-      setState(() {
-        _busy = false;
-        _error = completion.cancelledByUser
-            ? null
-            : '${plainGatewayReason(completion.message)} If money was deducted, your pre-order will appear in My Bookings shortly - please check there before paying again.';
-      });
-      if (completion.cancelledByUser) AppToast.show(context, 'Payment cancelled. Nothing was ordered.', type: AppToastType.info);
+      if (completion.cancelledByUser) {
+        await cleanup.cancelled(note);
+        stop(null);
+        if (mounted) AppToast.show(context, 'Payment cancelled. Nothing was ordered.', type: AppToastType.info);
+        return;
+      }
+      scope.invalidate(myPreBookingsProvider);
+      stop('${plainGatewayReason(completion.message)} If money was deducted, your pre-order will appear in My Bookings shortly - please check there before paying again.');
       return;
     }
-    final verified = await repo.verifyOnline(
-      intentId: intent.intentId,
-      orderId: intent.razorpayOrderId,
-      paymentId: completion.paymentId,
-      signature: completion.signature,
-    );
-    if (!mounted) return;
+
+    // The gateway says it is paid. A lost connection must not lose that: ask again (asking twice never books twice).
+    var verified = await _verify(repo, intent, completion);
+    for (final pause in const [Duration(seconds: 2), Duration(seconds: 5)]) {
+      if (verified is! Failure<PreBooking> || !_noAnswer(verified.error)) break;
+      await Future<void>.delayed(pause);
+      verified = await _verify(repo, intent, completion);
+    }
     switch (verified) {
       case Success(:final data):
-        _done(data);
+        await booked(data);
+      case Failure(:final error) when _noAnswer(error):
+        // Paid, only the confirmation is missing: the server finds the payment itself and books. The products leave the
+        // cart now, as paying again would charge twice.
+        cart.removePurchased(bought);
+        await cleanup.done(CheckoutKind.preOrder);
+        scope.invalidate(myPreBookingsProvider);
+        stop(null);
+        if (mounted) {
+          AppToast.show(context, 'Payment received. Your pre-order will appear in My Bookings in a few minutes.', type: AppToastType.info);
+          scope.read(openPreBookingsFilterProvider.notifier).state = true;
+          router.go('/bookings');
+        }
       case Failure(:final error):
         // The money may have moved: never say "failed" flatly.
-        ref.invalidate(myPreBookingsProvider);
-        setState(() {
-          _busy = false;
-          _error = "We couldn't confirm your payment yet (${error.message}). If money was deducted, your pre-order will appear in My Bookings shortly - please check there before paying again, or contact support.";
-        });
+        scope.invalidate(myPreBookingsProvider);
+        stop("We couldn't confirm your payment yet (${error.message}). If money was deducted, your pre-order will appear in My Bookings shortly - please check there before paying again, or contact support.");
     }
   }
+
+  static Future<Result<PreBooking>> _verify(PreBookingRepository repo, PreBookPaymentIntent intent, PaymentCompletion paid) => repo.verifyOnline(
+        intentId: intent.intentId,
+        orderId: intent.razorpayOrderId,
+        paymentId: paid.paymentId,
+        signature: paid.signature,
+      );
+
+  /// The server did not answer, or not in a way that says what happened.
+  static bool _noAnswer(ApiError e) => e is NetworkError || e is ServerError || e is ParseError;
 
   /// Last look before booking, like the cart: where, when, how much. The address can still be changed here.
   Future<bool?> _confirmSheet(DateTime date, PreBookSlots slots) {
     final slot = slots.days.expand((d) => d.slots).where((x) => x.id == _slotId).firstOrNull;
     return showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       showDragHandle: true,
       backgroundColor: Colors.white,
@@ -256,7 +313,8 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
   }
 
   Widget _bottomBar(Decimal total, PreBookSlots? slots) {
-    return SafeArea(
+    return AboveNavBar(
+      color: Colors.white,
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
         decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x14000000), blurRadius: 16, offset: Offset(0, -4))]),
@@ -289,13 +347,12 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
     );
   }
 
-  void _done(PreBooking booking) {
-    final firstPhoto = ref.read(preBookCartProvider).values.firstOrNull;
+  /// The cart is empty by now, and this page may be gone while the sheet is open: [scope] and [router] outlive it.
+  void _done(PreBooking booking, PreBookLine first, ProviderContainer scope, GoRouter router) {
     final fromCtx = context;
-    ref.read(preBookCartProvider.notifier).clear();
-    ref.invalidate(myPreBookingsProvider);
     setState(() => _busy = false);
-    showModalBottomSheet<void>(
+    unawaited(showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       isDismissible: false,
       enableDrag: false,
@@ -304,16 +361,16 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
         booking: booking,
         onDone: () async {
           Navigator.of(sheet).pop();
-          openMyPreBookings(context, ref);
+          scope.read(openPreBookingsFilterProvider.notifier).state = true;
+          router.go('/bookings');
           // The booking drops into the Bookings tab, which pops (a beat later, once that page is showing).
-          if (firstPhoto != null) {
-            final img = ref.read(marketplaceProductDetailProvider(firstPhoto.product.sellerProductId)).valueOrNull;
-            await Future<void>.delayed(const Duration(milliseconds: 350));
-            if (fromCtx.mounted) flyToBookings(fromCtx, imageUrl: img?.thumbnailUrl ?? img?.primaryImage, title: firstPhoto.product.title);
-          }
+          final img = scope.read(marketplaceProductDetailProvider(first.product.sellerProductId)).valueOrNull;
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          if (fromCtx.mounted) flyToBookings(fromCtx, imageUrl: img?.thumbnailUrl ?? img?.primaryImage, title: first.product.title);
+          scope.read(cartTabProvider.notifier).state = null; // next time the cart opens on the tab that has items
         },
       ),
-    );
+    ));
   }
 
   @override
@@ -463,9 +520,11 @@ class _PreBookingReviewScreenState extends ConsumerState<PreBookingReviewScreen>
                     _Card(
                       title: 'Payment',
                       child: Column(children: [
+                        if (slots.codEnabled) ...[
                         _PayTile(selected: _pay == _Pay.cash, title: 'Pay on delivery', subtitle: 'No payment now. Pay when your order arrives.', icon: Icons.payments_outlined, onTap: () => setState(() => _pay = _Pay.cash)),
                         const SizedBox(height: 8),
-                        _PayTile(selected: _pay == _Pay.online, title: 'Pay online now', subtitle: 'UPI, cards, netbanking. Refunded if we can’t fulfil it.', icon: Icons.credit_card_rounded, onTap: () => setState(() => _pay = _Pay.online)),
+                        ],
+                        _PayTile(selected: _pay == _Pay.online, title: slots.codEnabled ? 'Pay online now' : 'Pay online', subtitle: 'UPI, cards, netbanking. Refunded if we can’t fulfil it.', icon: Icons.credit_card_rounded, onTap: () => setState(() => _pay = _Pay.online)),
                       ]),
                     ),
                     Container(

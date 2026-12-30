@@ -9,6 +9,8 @@ import '../../data/marketplace_catalog_repository.dart';
 import '../../domain/catalog_models.dart';
 import '../../domain/catalog_providers.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
+import '../../../../shared/widgets/common_widgets.dart';
+import '../../../../shared/widgets/slow_load_gate.dart';
 import '../../../../shared/widgets/state_widgets.dart';
 import '../widgets/product_card.dart';
 import '../widgets/service_card.dart';
@@ -68,21 +70,16 @@ final offerPoolProvider = FutureProvider.autoDispose.family<List<ServiceItem>, O
 
   final repo = ref.watch(marketplaceCatalogRepositoryProvider);
   // Every chosen category (each already includes everything inside it); none chosen = the whole catalogue.
+  // The pages are read side by side (they used to be read one after another, and stopped at 800 products).
+  ApiError? failed;
   Future<void> load(int? cat, String slug) async {
-    var page = 1;
-    var totalPages = 1;
-    do {
-      final result = await repo.getProducts(
-        categoryId: cat,
-        categorySlug: cat == null ? slug : null,
-        page: page,
-        pageSize: 100,
-      );
-      if (result is! Success<MarketplaceProductPage>) break;
-      totalPages = result.data.totalPages;
-      add(result.data.products.map((p) => p.toServiceItem()));
-      page++;
-    } while (page <= totalPages && page <= 8);
+    final result = await repo.getProducts(categoryId: cat, categorySlug: cat == null ? slug : null, allPages: true);
+    switch (result) {
+      case Success(:final data):
+        add(data.products.map((p) => p.toServiceItem()));
+      case Failure(:final error):
+        failed = error;
+    }
   }
 
   final ids = _catIds(pool.cats);
@@ -91,6 +88,8 @@ final offerPoolProvider = FutureProvider.autoDispose.family<List<ServiceItem>, O
   } else {
     await Future.wait([for (final id in ids) load(id, '')]);
   }
+  final error = failed;
+  if (out.isEmpty && error != null) throw error; // "could not load", not "no offers right now"
   return out;
 });
 
@@ -204,20 +203,12 @@ class _OfferListingScreenState extends ConsumerState<OfferListingScreen> {
         title: Text(_title, style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w900, fontSize: 17)),
       ),
       body: async.when(
-        loading: () => const LoadingState(),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text("Couldn't load offers right now.", style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 12),
-                OutlinedButton(onPressed: () => ref.invalidate(offerPoolProvider(pool)), child: const Text('Try again')),
-              ],
-            ),
-          ),
+        loading: () => SlowLoadGate(
+          embedded: true,
+          skeleton: const ProductGridSkeleton(),
+          onRetry: () => ref.invalidate(offerPoolProvider(pool)),
         ),
+        error: (e, _) => ErrorState.from(e, onRetry: () => ref.invalidate(offerPoolProvider(pool))),
         data: (all) {
           final items = _sorted(all.where(_matches).toList());
           return RefreshIndicator(
@@ -280,7 +271,7 @@ class _OfferListingScreenState extends ConsumerState<OfferListingScreen> {
                   )
                 else if (_scope == 'services')
                   SliverPadding(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
                     sliver: SliverList.separated(
                       itemCount: items.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -292,7 +283,7 @@ class _OfferListingScreenState extends ConsumerState<OfferListingScreen> {
                   )
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, 24 + MediaQuery.paddingOf(context).bottom),
                     sliver: SliverList.separated(
                       itemCount: (items.length + 1) ~/ 2,
                       separatorBuilder: (_, __) => const SizedBox(height: 12),

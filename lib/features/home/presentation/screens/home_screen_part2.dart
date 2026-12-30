@@ -1,10 +1,8 @@
 part of 'home_screen.dart';
 
 /// The Groceries / Services switcher, the search bar and the category strip,
-/// squeezed into a compact bar that is pinned to the top of Home while the
-/// customer scrolls down. It unfolds from the top as [collapse] goes 0 -> 1
-/// and folds away again (smoothly, driven by the same scroll position) when
-/// they return to the top, where the full-size originals are visible.
+/// squeezed into a compact bar that takes the place of the full-size ones when
+/// they have scrolled up to the top of Home, and gives it back on the way down.
 class _StickyHomeHeader extends StatelessWidget {
   const _StickyHomeHeader({
     required this.collapse,
@@ -257,57 +255,7 @@ class _StickyHomeHeader extends StatelessWidget {
       ),
     );
 
-    // Solid (no fade): a see-through bar let the page's own header show through mid-scroll, doubling the search box.
-    return _SlideReveal(anchor: collapse, child: bar);
-  }
-}
-
-/// Slides [child] down from above the top edge in lock-step with the scroll: fully hidden while the page's own
-/// search bar (whose bottom edge is [anchor], in screen y) is still lower than the child's height, fully shown once
-/// that edge has scrolled off the top. 1 px of scroll = 1 px of movement, so it never jumps or lags the content.
-class _SlideReveal extends StatefulWidget {
-  const _SlideReveal({required this.anchor, required this.child});
-
-  final ValueListenable<double> anchor;
-  final Widget child;
-
-  @override
-  State<_SlideReveal> createState() => _SlideRevealState();
-}
-
-class _SlideRevealState extends State<_SlideReveal> {
-  final _childKey = GlobalKey();
-  double _height = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(
-      valueListenable: widget.anchor,
-      builder: (context, anchor, _) {
-        // Never read a size while building (the render object is not laid out yet): measure after the frame.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          final ro = _childKey.currentContext?.findRenderObject();
-          if (ro is RenderBox && ro.attached && ro.hasSize) {
-            final measured = ro.size.height;
-            if (measured > 0 && (measured - _height).abs() > 0.5) setState(() => _height = measured);
-          }
-        });
-        final h = _height > 0 ? _height : 190.0;
-        final shown = (h - anchor).clamp(0.0, h);
-        return Offstage(
-          // Offstage still lays the bar out (so it can be measured) but paints nothing - no shadow leaking at the top.
-          offstage: shown <= 0.5,
-          child: IgnorePointer(
-            ignoring: shown < h * 0.7,
-            child: Transform.translate(
-              offset: Offset(0, shown - h),
-              child: SizedBox(key: _childKey, child: widget.child),
-            ),
-          ),
-        );
-      },
-    );
+    return HeaderHandOver(anchor: collapse, bottomGap: 10, child: bar);
   }
 }
 

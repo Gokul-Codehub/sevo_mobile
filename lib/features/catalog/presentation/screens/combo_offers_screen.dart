@@ -6,6 +6,7 @@ import '../../../../shared/layout/responsive.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
+import '../../../../shared/widgets/state_widgets.dart';
 import '../../data/basket_models.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../../../../core/navigation/safe_back.dart';
@@ -62,7 +63,7 @@ class ComboOffersScreen extends ConsumerWidget {
               // info panel) so it can never overflow.
               final cellHeight = cellWidth + 154;
               return GridView.builder(
-                padding: const EdgeInsets.fromLTRB(pad, 12, pad, 110),
+                padding: EdgeInsets.fromLTRB(pad, 12, pad, 24 + MediaQuery.paddingOf(context).bottom),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: cols,
                   mainAxisExtent: cellHeight,
@@ -93,12 +94,7 @@ class ComboOffersScreen extends ConsumerWidget {
             );
           },
         ),
-        error: (_, __) => const Center(
-          child: Text(
-            "Couldn't load combo offers",
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-          ),
-        ),
+        error: (e, _) => ErrorState.from(e, onRetry: () => ref.invalidate(marketplaceBasketsProvider)),
       ),
     );
   }

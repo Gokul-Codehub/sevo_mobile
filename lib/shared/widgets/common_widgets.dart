@@ -4,6 +4,7 @@ import '../../features/booking/domain/booking_status.dart';
 import '../../core/errors/friendly_message.dart';
 import '../theme/app_colors.dart';
 import 'motion.dart';
+import 'slow_load_gate.dart' show RetryWhenOnline;
 import 'status_page.dart';
 
 export 'motion.dart';
@@ -372,14 +373,17 @@ class ErrorStateWidget extends StatelessWidget {
     final friendly = FriendlyMessage.polish(message);
     final lower = friendly.toLowerCase();
     final offline = lower.contains('internet') || lower.contains('network') || lower.contains('connection');
-    return FadeSlideIn(
-      child: StatusPage(
-        kind: offline ? StatusKind.noInternet : StatusKind.error,
-        compact: true,
-        title: offline ? 'No internet connection' : 'Something went wrong',
-        message: offline ? 'Please check your network' : friendly,
-        actionLabel: 'Try again',
-        onAction: onRetry,
+    return RetryWhenOnline(
+      onRetry: onRetry,
+      child: FadeSlideIn(
+        child: StatusPage(
+          kind: offline ? StatusKind.noInternet : StatusKind.error,
+          compact: true,
+          title: offline ? 'No internet connection' : 'Something went wrong',
+          message: offline ? 'Please check your network' : friendly,
+          actionLabel: 'Try again',
+          onAction: onRetry,
+        ),
       ),
     );
   }

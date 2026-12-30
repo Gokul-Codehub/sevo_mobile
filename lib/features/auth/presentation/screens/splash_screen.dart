@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/network/saved_data_refresh.dart';
 import '../../../../core/push/launch_gate.dart';
+import '../../../../core/splash/festival_splash.dart';
+import '../../../../core/splash/festival_splash_store.dart';
 import '../../../../core/storage/secure_storage.dart';
 import '../../../../core/utils/restart_widget.dart';
 import '../../../../routing/app_router.dart';
@@ -17,7 +19,9 @@ import '../../../coverage/domain/location_settle.dart';
 import '../../../coverage/presentation/app_access_gate.dart' show launchDeviceLocationReadyProvider;
 import '../../../home/data/home_studio_repository.dart';
 import '../../../home/data/homepage_repository.dart';
+import '../../../stores/data/store_icon_cache.dart';
 import '../../../stores/data/stores_repository.dart' show storesProvider;
+import '../widgets/festival_splash_view.dart';
 import '../widgets/sevoniq_splash.dart';
 import '../../../../core/utils/app_logger.dart';
 
@@ -26,7 +30,8 @@ import '../../../../core/utils/app_logger.dart';
 /// The FIRST thing a user sees on every cold start - AppRoutes.splash is the router's initialLocation (see
 /// app_router.dart) so nothing else can render before it.
 ///
-/// The picture is the SEVONIQ colour-flow animation ([SevoniqSplash]). This screen does the start-up work WHILE that
+/// The picture is the SEVONIQ colour-flow animation ([SevoniqSplash]), or the admin's festival splash on its dates
+/// ([FestivalSplashView]). This screen does the start-up work WHILE that
 /// animation plays (so the wait overlaps instead of adding to it): it starts Home's data, then holds the splash, for a
 /// bounded time, until Home's first data and the delivery location are ready. Then it opens Home.
 class SplashScreen extends ConsumerStatefulWidget {
@@ -47,12 +52,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   bool _navigated = false;
 
+  /// Festival splash of this start; cleared when it cannot be shown, which brings the normal animation.
+  FestivalSplash? _festival = FestivalSplashStore.instance.forLaunch;
+
+  /// The start-up work runs once, also when the festival splash hands over to the normal one.
+  Future<void>? _prepared;
+
   @override
   void initState() {
     super.initState();
     // A restart after logout / session expiry reopens straight on Home: no launch splash again.
     if (RestartWidget.skipSplashOnce) {
       RestartWidget.skipSplashOnce = false;
+      _festival = null; // straight to Home: do not flash it
       WidgetsBinding.instance.addPostFrameCallback((_) {
         // Mark the launch done BEFORE leaving: the router sends every page to the splash until it is.
         LaunchGate.splashDone = true;
@@ -105,7 +117,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     // The Store tabs normally come from the saved copy in a few ms; give them a short bounded wait so they are drawn
     // together with Home, and never hold the customer here if the very first load is slow.
     try {
-      await ref.read(storesProvider.future).timeout(const Duration(milliseconds: 500));
+      final stores = await ref.read(storesProvider.future).timeout(const Duration(milliseconds: 500));
+      // ... with their icons: a few ms from the phone; on the very first start they get a short head start here.
+      await StoreIconCache.instance.warm([for (final s in stores) s.iconUrl]).timeout(const Duration(milliseconds: 700), onTimeout: () {});
     } catch (e) {
       AppLogger.d('[SWALLOWED]', 'splash_screen:stores $e'); // best-effort; logged in debug builds only
     }
@@ -163,9 +177,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   Widget build(BuildContext context) {
     // Restart after logout: Home is already on its way (initState); show only a blank page meanwhile.
     if (_navigated) return const Scaffold(backgroundColor: Colors.white);
+    final festival = _festival;
+    if (festival != null) {
+      return FestivalSplashView(
+        splash: festival,
+        minDuration: _minDisplay,
+        beforeFinish: () => _prepared ??= _prepare(),
+        onFinished: _finish,
+        onFailed: () => setState(() => _festival = null),
+      );
+    }
     return SevoniqSplash(
       minDuration: _minDisplay,
-      beforeFinish: _prepare,
+      beforeFinish: () => _prepared ??= _prepare(),
       onFinished: _finish,
     );
   }

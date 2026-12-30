@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../app_icon/app_icon_manager.dart';
 import '../errors/api_error.dart';
 import '../network/api_client.dart';
 import '../network/response_normalizer.dart';
@@ -62,6 +63,8 @@ class FoundationRepository {
       } catch (e) {
         AppLogger.d('[SWALLOWED]', 'foundation_repository:59 $e'); // best-effort; logged in debug builds only
       }
+      // Tells the admin portal how many phones have the festival icons and which one they show.
+      final icon = await AppIconManager.instance.status();
       final response = await api.get(
         '/app/config/',
         queryParameters: {
@@ -70,6 +73,7 @@ class FoundationRepository {
           'version': version,
           'build': build,
           if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+          if (icon != null) ...{'icon': icon.current, 'icons': icon.supported.length},
         },
         options: Options(
           sendTimeout: timeout,

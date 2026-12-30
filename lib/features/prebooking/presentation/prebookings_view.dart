@@ -68,7 +68,7 @@ class PreBookingsView extends ConsumerWidget {
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView.separated(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
             itemCount: list.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (_, i) => PreBookingCard(b: list[i]),

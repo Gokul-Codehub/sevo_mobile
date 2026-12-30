@@ -223,6 +223,7 @@ class _BestsellerTiles extends ConsumerWidget {
             ),
           ),
           GridView.builder(
+            padding: EdgeInsets.zero,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: tiles.length,
@@ -305,6 +306,7 @@ class _BestsellerTileCard extends ConsumerWidget {
                     child: imagesPending
                         // Same 2x2 layout as the loaded tile, so thumbnails fill cells instead of the tile jumping.
                         ? GridView.builder(
+                            padding: EdgeInsets.zero,
                             physics: const NeverScrollableScrollPhysics(),
                             itemCount: 4,
                             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -323,6 +325,7 @@ class _BestsellerTileCard extends ConsumerWidget {
                                     color: AppColors.groceryGreenDark, size: 32),
                               )
                             : GridView.builder(
+                                padding: EdgeInsets.zero,
                                 physics: const NeverScrollableScrollPhysics(),
                                 itemCount: 4,
                                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -501,6 +504,7 @@ class _ServiceCategoryGrid extends ConsumerWidget {
                 )
               else
               GridView.count(
+                padding: EdgeInsets.zero,
                 crossAxisCount: cols,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),

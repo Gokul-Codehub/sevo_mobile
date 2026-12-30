@@ -34,6 +34,14 @@ class PreBookCartNotifier extends StateNotifier<Map<int, PreBookLine>> {
   void decrement(PreBookProduct p) => setQuantity(p, quantityOf(p.sellerProductId) - 1);
   void clear() => state = const {};
 
+  /// Takes out what was just pre-ordered (seller product id -> quantity). Anything added meanwhile stays.
+  void removePurchased(Map<int, int> bought) {
+    state = {
+      for (final e in state.entries)
+        if (e.value.quantity > (bought[e.key] ?? 0)) e.key: PreBookLine(e.value.product, e.value.quantity - (bought[e.key] ?? 0)),
+    };
+  }
+
   /// Brings the basket in line with the admin's CURRENT Pre Booking list: a product the admin took off the list is
   /// dropped, and a changed price / name / pack size replaces the old one, so the customer never books something that
   /// is no longer offered or at yesterday's price. Quantities are kept. An empty list (feature off, or the request

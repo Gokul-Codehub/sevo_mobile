@@ -6,12 +6,15 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/cart_pill_bar.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
+import '../../../../shared/widgets/listing_skeleton.dart';
+import '../../../../shared/widgets/slow_load_gate.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../booking/domain/booking_models.dart';
 import '../../../booking/domain/cart_notifier.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../widgets/delivery_zone_banner.dart';
-import '../widgets/product_card.dart';
+import '../widgets/department_product_grid.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 /// Browse Fresh Vegetables & Fruits by the admin's real Seller Hub category
 /// tree ("Superadmin Console → Seller Hub → Categories") — the exact same
@@ -27,7 +30,7 @@ import '../widgets/product_card.dart';
 /// Vegetables & Fruits is now added the same way Groceries is: as its own
 /// main category in the Seller Hub tree, with sub-categories and leaf
 /// products underneath — so this screen sources from
-/// [marketplaceCategoryTreeProvider] / [marketplaceProductsByCategoryProvider]
+/// [marketplaceCategoryTreeProvider] / [departmentProductsProvider]
 /// exactly like [SellerHubGroceriesScreen] does, just matched to the
 /// "vegetable"/"fruit" root instead of "grocer". [CategoryDetailScreen]'s
 /// older Vegetable Inventory-based branch is left in place (unreachable
@@ -91,7 +94,13 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
     // laid out" crash elsewhere in this app when a bottomNavigationBar
     // toggled between null and a widget as cart contents changed — exactly
     // what this screen's own cart bar does below).
-    return Container(
+    final cartBar = _buildCartBar(context, cartItems);
+    // Room below the last item: the navigation bar, plus the cart pill while it shows.
+    final endSpace = MediaQuery.paddingOf(context).bottom + (cartBar == null ? 0 : CartPillBar.height);
+    return FloatingBarStack(
+      bar: cartBar,
+      barHeight: CartPillBar.height,
+      child: Container(
       color: AppColors.background,
       child: Column(
         children: [
@@ -104,17 +113,10 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
           const DeliveryZoneBanner(),
           Expanded(
             child: treeAsync.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    ShimmerCard(height: 100),
-                    SizedBox(height: 12),
-                    ShimmerCard(height: 100),
-                    SizedBox(height: 12),
-                    ShimmerCard(height: 100),
-                  ],
-                ),
+              loading: () => SlowLoadGate(
+                embedded: true,
+                skeleton: const ListingSkeleton(grid: true),
+                onRetry: () => ref.invalidate(marketplaceCategoryTreeProvider),
               ),
               error: (err, st) => Center(
                 child: ErrorStateWidget(
@@ -225,7 +227,7 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
                       width: 78,
                       color: Colors.white,
                       child: ListView(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: EdgeInsets.only(top: 8, bottom: 8 + endSpace),
                         children: railItems
                             .map(
                               (dept) => _DepartmentRailTile(
@@ -239,9 +241,10 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
                       ),
                     ),
                     Expanded(
-                      child: _DepartmentProductGrid(
+                      child: DepartmentProductGrid(
                         key: ValueKey(selectedSubcategory.id),
                         departmentId: selectedSubcategory.id,
+                        nextId: railItems.skipWhile((c) => c.id != selectedSubcategory.id).skip(1).firstOrNull?.id,
                       ),
                     ),
                   ],
@@ -249,9 +252,9 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
               },
             ),
           ),
-          ?_buildCartBar(context, cartItems),
         ],
       ),
+    ),
     );
   }
 
@@ -265,96 +268,6 @@ class _SellerHubVegetablesScreenState extends ConsumerState<SellerHubVegetablesS
     if (itemCount == 0) return null;
 
     return CartPillBar(itemCount: itemCount, subtotal: subtotal.toString());
-  }
-}
-
-class _DepartmentProductGrid extends ConsumerWidget {
-  const _DepartmentProductGrid({super.key, required this.departmentId});
-
-  final int departmentId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pageAsync = ref.watch(marketplaceProductsByCategoryProvider(departmentId));
-
-    return pageAsync.when(
-      loading: () => const Padding(
-        padding: EdgeInsets.all(12),
-        child: Column(
-          children: [
-            ShimmerCard(height: 140),
-            SizedBox(height: 12),
-            ShimmerCard(height: 140),
-          ],
-        ),
-      ),
-      error: (err, st) => Center(
-        child: ErrorStateWidget(
-          message: 'Could not load this department right now.',
-          onRetry: () => ref.invalidate(marketplaceProductsByCategoryProvider(departmentId)),
-        ),
-      ),
-      data: (page) {
-        final items = page.products.map((p) => p.toServiceItem()).toList();
-        if (items.isEmpty) {
-          final outOfArea = ref.watch(deliveryZoneProvider).valueOrNull?.status == DeliveryZoneStatus.unserviceable;
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-              child: EmptyStateWidget(
-                title: outOfArea ? 'We do not deliver here yet' : 'Nothing Here Yet',
-                subtitle: outOfArea
-                    ? 'Choose a different delivery address to see what is available.'
-                    : 'No products in this department right now.',
-                emoji: outOfArea ? '📍' : '📦',
-              ),
-            ),
-          );
-        }
-
-        final rows = <Widget>[];
-        for (var i = 0; i < items.length; i += 2) {
-          final hasSecond = i + 1 < items.length;
-          final rowIndex = i ~/ 2;
-          rows.add(
-            FadeSlideIn(
-              index: rowIndex,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: RepaintBoundary(child: ProductCard(service: items[i]))),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: hasSecond
-                          ? RepaintBoundary(child: ProductCard(service: items[i + 1]))
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-
-        return RefreshIndicator(
-          onRefresh: () async {
-            ref.invalidate(marketplaceProductsByCategoryProvider(departmentId));
-            try {
-              await ref.read(marketplaceProductsByCategoryProvider(departmentId).future);
-            } on Object {
-              // The screen's own error state shows the failure; the spinner just stops.
-            }
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(12, 12, 12, 16 + MediaQuery.paddingOf(context).bottom),
-            children: rows,
-          ),
-        );
-      },
-    );
   }
 }
 

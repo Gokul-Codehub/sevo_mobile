@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../../core/storage/app_cache.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../shared/theme/app_colors.dart';
@@ -53,6 +54,7 @@ class WorkPhotosCard extends StatelessWidget {
               child: InteractiveViewer(
                 child: CachedNetworkImage(
                   imageUrl: p.imageUrl,
+                  cacheManager: AppCache.personalPictures,
                   fit: BoxFit.contain,
                   placeholder: (_, __) => const Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()),
                   errorWidget: (_, __, ___) => const Padding(
@@ -98,6 +100,7 @@ class _Thumb extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 child: CachedNetworkImage(
                   imageUrl: proof.imageUrl,
+                  cacheManager: AppCache.personalPictures,
                   width: 110,
                   fit: proof.isSignature ? BoxFit.contain : BoxFit.cover,
                   memCacheWidth: 330,

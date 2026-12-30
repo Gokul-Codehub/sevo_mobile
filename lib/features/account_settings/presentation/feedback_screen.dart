@@ -66,7 +66,7 @@ class _AppFeedbackScreenState extends ConsumerState<AppFeedbackScreen> {
         elevation: 0,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
         children: [
           const Text('Tell us what happened or what we can do better. Your app version and phone model are attached to help us fix it.',
               style: TextStyle(color: Colors.black54, fontSize: 13, height: 1.4)),

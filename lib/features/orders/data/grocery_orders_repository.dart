@@ -395,7 +395,13 @@ class GroceryOrder {
     this.refundAmount,
     this.refundInitiatedAt,
     this.refundProcessedAt,
+    this.canPayOnline = false,
+    this.onlineAmount,
   });
+
+  /// Cash order that the server still lets the customer pay online (`cod_payment`), and how much that would be.
+  final bool canPayOnline;
+  final double? onlineAmount;
 
   final String orderNumber;
   final OrderStage stage;
@@ -518,6 +524,8 @@ class GroceryOrder {
       refundAmount: (_d(raw['refund_amount']) ?? 0) > 0 ? _d(raw['refund_amount']) : null,
       refundInitiatedAt: _t(raw['refund_initiated_at']),
       refundProcessedAt: _t(raw['refund_completed_at'] ?? raw['refund_processed_at']),
+      canPayOnline: raw['cod_payment'] is Map && (raw['cod_payment'] as Map)['can_pay_online'] == true,
+      onlineAmount: raw['cod_payment'] is Map ? _d((raw['cod_payment'] as Map)['amount']) : null,
     );
   }
 }
@@ -737,6 +745,11 @@ class StoreHours {
     );
   }
 }
+
+/// Codes of a failed online payment: the customer closed the payment screen, or the gateway gave no clear answer (money
+/// may still have moved, so the order can turn up later).
+const kPaymentCancelled = 'PAYMENT_CANCELLED';
+const kPaymentUnclear = 'PAYMENT_UNCLEAR';
 
 class GroceryOrdersRepository {
   GroceryOrdersRepository({required this.api});
@@ -1074,7 +1087,7 @@ class GroceryOrdersRepository {
           final placed = await recentOrdersSince(startedAt);
           if (placed.isNotEmpty) return Success(placed);
         } catch (_) {}
-        return Failure(ValidationError(done.message ?? 'Payment was not completed. You have not been charged.'));
+        return Failure(ValidationError(done.message ?? 'Payment was not completed. You have not been charged.', code: kPaymentCancelled));
       }
       // Any other gateway error can still end with money captured (UPI left "pending", bank timeout). Wait briefly and
       // look for an order before telling the customer it failed - and never invite a second payment while unsure.
@@ -1085,7 +1098,7 @@ class GroceryOrdersRepository {
         return Success(placed);
       }
       onPhase?.call(PaymentPhase.idle);
-      return Failure(ValidationError('${plainGatewayReason(done.message)} If money was deducted, your order will appear in My Bookings shortly - please check there before paying again.'));
+      return Failure(ValidationError('${plainGatewayReason(done.message)} If money was deducted, your order will appear in My Bookings shortly - please check there before paying again.', code: kPaymentUnclear));
     }
     try {
       final response = await api.post('/orders/marketplace/checkout/verify-payment/', data: {
@@ -1114,6 +1127,100 @@ class GroceryOrdersRepository {
       onPhase?.call(PaymentPhase.unconfirmed);
       debugPrint('[Payment] still unconfirmed after ${confirmTimeout.inSeconds}s: $err');
       return const Failure(ValidationError('We could not confirm your payment yet. If money was deducted, your order will appear in My Bookings shortly.', code: 'PAYMENT_UNCONFIRMED'));
+    }
+  }
+
+  /// Pays a Cash on Delivery order online after it was placed: the server opens the payment for what is still due, the
+  /// customer pays in the gateway, and the server verifies it. The order stays a cash order until that succeeds.
+  Future<Result<GroceryOrder>> payCashOrderOnline(
+    String orderNumber, {
+    required PaymentLauncher launcher,
+    String name = '',
+    String email = '',
+    String phone = '',
+    void Function(PaymentPhase phase)? onPhase,
+    Duration confirmTimeout = const Duration(minutes: 3),
+    Duration failureCheckTimeout = const Duration(seconds: 30),
+    Duration pollInterval = const Duration(seconds: 5),
+  }) async {
+    PaymentOrder payment;
+    try {
+      final response = await api.post('/orders/marketplace/$orderNumber/pay-online/', data: const <String, dynamic>{});
+      final start = ResponseNormalizer.extract(response, (data) => PaymentOrder.fromJson(data is Map ? Map<String, dynamic>.from(data) : const {}));
+      switch (start) {
+        case Success(:final data):
+          payment = data;
+        case Failure(:final error):
+          return Failure(error);
+      }
+    } on Exception catch (e) {
+      return Failure(_err(e));
+    }
+    if (payment.orderId.isEmpty) return const Failure(ParseError());
+
+    final done = await launcher.launch(payment, name: name, email: email, phone: phone);
+    if (!done.askServer) {
+      if (done.cancelledByUser) {
+        // One look first: the payment may have gone through just before the screen was closed.
+        if (await _cashOrderPaid(orderNumber)) return Success(await _paidOrder(orderNumber));
+        return const Failure(ValidationError('Payment was not completed. You can still pay in cash.', code: kPaymentCancelled));
+      }
+      onPhase?.call(PaymentPhase.confirming);
+      if (await _waitForCashOrderPaid(orderNumber, timeout: failureCheckTimeout, interval: pollInterval)) {
+        onPhase?.call(PaymentPhase.success);
+        return Success(await _paidOrder(orderNumber));
+      }
+      onPhase?.call(PaymentPhase.idle);
+      return Failure(ValidationError('${plainGatewayReason(done.message)} If money was deducted, this order will show as paid shortly - please check before paying again.', code: kPaymentUnclear));
+    }
+    try {
+      await api.post('/orders/marketplace/checkout/verify-payment/', data: {
+        'order_id': payment.orderId,
+        'transaction_id': done.paymentId,
+        'signature': done.signature,
+      });
+      return Success(await _paidOrder(orderNumber));
+    } on Exception catch (e) {
+      final err = _err(e);
+      // Paid twice (the rider had just taken the cash) or cancelled meanwhile: the server is sending the money back.
+      if (err is ValidationError && err.code == 'PAYMENT_REFUNDED') return Failure(err);
+      onPhase?.call(PaymentPhase.confirming);
+      if (await _waitForCashOrderPaid(orderNumber, timeout: confirmTimeout, interval: pollInterval)) {
+        onPhase?.call(PaymentPhase.success);
+        return Success(await _paidOrder(orderNumber));
+      }
+      onPhase?.call(PaymentPhase.unconfirmed);
+      debugPrint('[Payment] cash order $orderNumber still unconfirmed: $err');
+      return const Failure(ValidationError('We could not confirm your payment yet. If money was deducted, this order will show as paid shortly.', code: 'PAYMENT_UNCONFIRMED'));
+    }
+  }
+
+  /// The order after a successful payment. A page that cannot be read right now (weak signal) must never look like a
+  /// failed payment, so then only what is certain is returned; the order page loads the rest itself.
+  Future<GroceryOrder> _paidOrder(String orderNumber) async {
+    final r = await detail(orderNumber);
+    if (r is Success<GroceryOrder>) return r.data;
+    return GroceryOrder.tryParse({'order_number': orderNumber, 'payment_method': 'ONLINE', 'payment_status': 'PAID'})!;
+  }
+
+  /// Asks the server, which asks the gateway. Never throws: no answer counts as "not paid yet".
+  Future<bool> _cashOrderPaid(String orderNumber) async {
+    try {
+      final response = await api.post('/orders/marketplace/$orderNumber/pay-online/check/', data: const <String, dynamic>{});
+      final r = ResponseNormalizer.extract(response, (data) => data is Map && data['paid'] == true);
+      return r is Success<bool> && r.data;
+    } catch (e) {
+      debugPrint('[Payment] payment check failed: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _waitForCashOrderPaid(String orderNumber, {required Duration timeout, required Duration interval}) async {
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      if (await _cashOrderPaid(orderNumber)) return true;
+      if (DateTime.now().add(interval).isAfter(deadline)) return false;
+      await Future<void>.delayed(interval);
     }
   }
 

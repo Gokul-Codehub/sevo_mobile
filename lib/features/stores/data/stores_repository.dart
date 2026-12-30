@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/material.dart' show Color;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../core/errors/api_error.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/storage/app_cache.dart';
 import '../../../core/utils/app_logger.dart';
+import 'store_icon_cache.dart';
 
 /// One grocery category inside a Store.
 class StoreCategory {
@@ -124,6 +128,9 @@ Future<({List<StoreInfo> stores, String raw})?> _readSavedStores() async {
   }
 }
 
+/// Gets the tabs' icons ready, so they are drawn together with the names.
+Future<void> _warmIcons(List<StoreInfo> stores) => StoreIconCache.instance.warm([for (final s in stores) s.iconUrl]);
+
 Future<void> _saveStores(String raw) async {
   try {
     await _secure.write(key: _storesCacheKey, value: raw);
@@ -156,6 +163,7 @@ Future<({List<StoreInfo> stores, String raw})?> _fetchStores(ApiClient api) asyn
 /// phones that are already open.
 final storesProvider = FutureProvider<List<StoreInfo>>((ref) async {
   ref.keepAlive();
+  AppCache.inMemory['stores'] = () => _memoryStores = null;
   final timer = Timer(const Duration(minutes: 2), ref.invalidateSelf);
   ref.onDispose(timer.cancel);
   var disposed = false;
@@ -170,13 +178,18 @@ final storesProvider = FutureProvider<List<StoreInfo>>((ref) async {
     final fresh = await fetch;
     if (fresh == null) return const [];
     _memoryStores = fresh;
+    unawaited(_warmIcons(fresh.stores));
     await _saveStores(fresh.raw);
     AppLogger.d('[Stores]', 'loaded ${fresh.stores.length} store(s): ${fresh.stores.map((s) => s.slug).join(', ')}');
     return fresh.stores;
   }
 
+  unawaited(_warmIcons(saved.stores));
   unawaited(fetch.then((fresh) async {
     if (fresh == null || disposed || fresh.raw == saved.raw) return;
+    // A new or changed icon is fetched first, so the tabs change in one go.
+    await _warmIcons(fresh.stores).timeout(const Duration(seconds: 3), onTimeout: () {});
+    if (disposed) return;
     _memoryStores = fresh;
     await _saveStores(fresh.raw);
     if (!disposed) ref.invalidateSelf(); // the next run returns the new list straight from the saved copy
@@ -200,7 +213,9 @@ final activeStoreProvider = Provider<StoreInfo?>((ref) {
   return null;
 });
 
-/// One store with its live categories, or null when it is not available (switched off, ended, no products).
+/// One store with its live categories, or null when it is not available (switched off, ended, no products). Any other
+/// problem (no internet, slow server) is an error: the page then says it could not load and tries again, instead of
+/// claiming the store has closed until the app is restarted.
 final storeDetailProvider = FutureProvider.family<StoreInfo?, String>((ref, slug) async {
   try {
     final res = await ref.watch(apiClientProvider).get('/stores/$slug/').timeout(const Duration(seconds: 7));
@@ -209,6 +224,12 @@ final storeDetailProvider = FutureProvider.family<StoreInfo?, String>((ref, slug
     return StoreInfo.fromJson(Map<String, dynamic>.from(data));
   } catch (e) {
     AppLogger.d('[Stores]', 'detail $slug failed: $e');
-    return null;
+    if (e is DioException && e.response?.statusCode == 404) return null;
+    // Nobody may be on this store's page right now (it is loaded ahead), so forget the failure after a moment.
+    final forget = Timer(const Duration(seconds: 10), ref.invalidateSelf);
+    ref.onDispose(forget.cancel);
+    final reason = e is DioException ? e.error : null;
+    if (reason is ApiError) throw reason; // with its plain wording for the customer
+    rethrow;
   }
 });

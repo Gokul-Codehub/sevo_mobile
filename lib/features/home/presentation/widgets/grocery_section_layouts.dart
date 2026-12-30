@@ -431,6 +431,7 @@ class _ProductGridLayout extends StatelessWidget {
                 showAddButton: section.showAddButton,
               );
               return GridView.builder(
+                padding: EdgeInsets.zero,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: items.length,
@@ -595,6 +596,7 @@ class _ProductRowList extends StatelessWidget {
         _SectionTitle(title, showSeeAll: showSeeAll, section: section),
         const SizedBox(height: 8),
         ListView.separated(
+          padding: EdgeInsets.zero,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: items.length,

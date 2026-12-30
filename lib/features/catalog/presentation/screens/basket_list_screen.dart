@@ -77,13 +77,8 @@ class BasketListScreen extends ConsumerWidget {
             },
           );
         },
-        loading: () => const LoadingState(),
-        error: (_, __) => const Center(
-          child: Text(
-            "Couldn't load combo offers",
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-          ),
-        ),
+        loading: () => const ProductGridSkeleton(),
+        error: (e, _) => ErrorState.from(e, onRetry: () => ref.invalidate(marketplaceBasketsProvider)),
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../../core/refresh/refresh_runner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,10 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/common_widgets.dart';
 import '../../domain/notification_models.dart';
 import '../../domain/notification_providers.dart';
+import '../../data/offers_repository.dart';
+import '../widgets/offer_card.dart';
+import '../../../../core/push/push_manager.dart' show pushRepositoryProvider;
+import '../../../../core/utils/external_link.dart';
 import '../../../../core/navigation/safe_back.dart';
 import '../../../../shared/utils/date_utils.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
@@ -47,8 +53,19 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  Future<void> _openOffer(CustomerOffer o) async {
+    // Counted like a tap on the push.
+    if (o.campaignId > 0) unawaited(ref.read(pushRepositoryProvider).reportOpened('${o.campaignId}', '${o.id}'));
+    if (isExternalLink(o.route)) {
+      await openExternalLink(o.route);
+      return;
+    }
+    if (mounted) await openNotificationLink(ref, context, o.route.isEmpty ? '/offers' : o.route);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final offers = ref.watch(customerOffersProvider).valueOrNull ?? const <CustomerOffer>[];
     final state = ref.watch(notificationsControllerProvider);
     final controller = ref.read(notificationsControllerProvider.notifier);
 
@@ -75,12 +92,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => RefreshRunner.run(context, [() => controller.refresh(silent: true)]),
+        onRefresh: () => RefreshRunner.run(context, [
+          () => controller.refresh(silent: true),
+          () async => ref.invalidate(customerOffersProvider),
+        ]),
         child: Builder(builder: (context) {
           if (!state.loadedOnce && state.isLoading) {
             return ListView(
               physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
               children: List.generate(
                 7,
                 (_) => const Padding(
@@ -108,7 +128,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               ),
             );
           }
-          if (state.items.isEmpty) {
+          if (state.items.isEmpty && offers.isEmpty) {
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
@@ -156,11 +176,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             );
           }
           final shown = _filter == null ? state.items : state.items.where((n) => _group(n.category) == _filter).toList();
+          // Offers have their own tab. With no other notifications at all they also fill the first one.
+          final shownOffers = _filter == 'OFFER' || (_filter == null && state.items.isEmpty) ? offers : const <CustomerOffer>[];
           int unread(String group) => state.items.where((n) => !n.isRead && _group(n.category) == group).length;
           return ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(12, 8, 12, 24 + MediaQuery.paddingOf(context).bottom),
-            itemCount: shown.length + 1,
+            itemCount: 1 + shownOffers.length + (shown.isEmpty && shownOffers.isEmpty ? 1 : shown.length),
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, i) {
               if (i == 0) {
@@ -184,6 +206,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ]),
                 );
               }
+              if (i <= shownOffers.length) {
+                final o = shownOffers[i - 1];
+                return FadeSlideIn(key: ValueKey('offer-${o.id}'), index: i, child: OfferCard(offer: o, onTap: () => _openOffer(o)));
+              }
               if (shown.isEmpty) {
                 return const Padding(
                   padding: EdgeInsets.only(top: 60),
@@ -194,7 +220,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ),
                 );
               }
-              final n = shown[i - 1];
+              final n = shown[i - 1 - shownOffers.length];
               return FadeSlideIn(
                 key: ValueKey('n-${n.id}'),
                 index: i,

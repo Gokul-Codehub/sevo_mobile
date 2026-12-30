@@ -458,7 +458,7 @@ class _AiChatSheetState extends ConsumerState<_AiChatSheet> {
                     }
                     final currentId = ref.watch(aiChatControllerProvider).conversationId;
                     return ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                      padding: EdgeInsets.fromLTRB(12, 4, 12, 16 + MediaQuery.paddingOf(context).bottom),
                       itemCount: list.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 8),
                       itemBuilder: (context, i) {

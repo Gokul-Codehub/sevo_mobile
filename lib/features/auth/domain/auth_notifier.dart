@@ -263,6 +263,13 @@ final currentUserProvider = Provider<UserProfile?>((ref) {
   };
 });
 
+/// Whose personal lists to load: the signed-in customer's id, null for a guest. A provider that shows something personal
+/// watches this, so it asks the server again the moment somebody signs in, and never keeps an answer from before.
+final signedInUserIdProvider = Provider<int?>((ref) {
+  final user = ref.watch(currentUserProvider);
+  return user == null || user.isGuest ? null : user.id;
+});
+
 /// True while auth state is still being determined.
 final authLoadingProvider = Provider<bool>((ref) {
   return ref.watch(authProvider) is AuthLoading;

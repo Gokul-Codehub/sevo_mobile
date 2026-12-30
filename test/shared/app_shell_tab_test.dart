@@ -23,6 +23,14 @@ void main() {
     expect(appShellTabIndexForLocation(AppRoutes.profile), isNot(0));
   });
 
+  test('no tab is highlighted on the Pre-order page; every other page keeps its tab', () {
+    expect(appShellHighlightedIndex(AppRoutes.prebooking, 0), -1);
+    expect(appShellHighlightedIndex(AppRoutes.prebookingReview, 2), -1);
+    expect(appShellHighlightedIndex('/', 0), 0);
+    expect(appShellHighlightedIndex('/prebookings/PBK001', 1), 1);
+    expect(appShellHighlightedIndex(AppRoutes.cart, 2), 2);
+  });
+
   test('a path that only starts like the order route is not an order page', () {
     expect(appShellTabIndexForLocation('/grocery-orders-archive'), isNot(bookings()));
   });

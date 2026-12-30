@@ -1,5 +1,8 @@
+import '../../core/storage/app_cache.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../features/prebooking/data/prebooking_repository.dart' show preOrderOpenProvider;
 import '../../features/prebooking/domain/prebooking_cart.dart' show preBookCartCountProvider;
+import '../../core/foundation/foundation_controller.dart' show remoteConfigProvider;
 import '../../core/navigation/safe_back.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
@@ -16,6 +19,7 @@ import '../providers/bottom_nav_visibility_provider.dart';
 import '../theme/app_colors.dart';
 import 'motion.dart';
 import 'cart_fly.dart';
+import 'glass_nav.dart';
 import '../../features/coverage/presentation/app_access_gate.dart';
 
 /// Main app shell with bottom navigation bar.
@@ -73,27 +77,21 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  /// Navigator colour (bar fill + outline).
+  /// Navigator colour (selected icon and label).
   static const _navy = AppColors.swatch0B2337;
 
-  /// Navigator palette. Light theme: white bar, navy active pill. Dark theme
-  /// (kept for when dark mode ships): navy bar, white active pill.
+  /// Navigator palette on the glass bar (see glass_nav.dart). Light theme: white active pill with navy text. Dark
+  /// theme (kept for when dark mode ships): white pill on dark glass.
   _NavPalette get _pal => Theme.of(context).brightness == Brightness.dark
       ? const _NavPalette(
-          bar: _navy,
-          ring: Color(0xFF1F3B54),
           pill: Colors.white,
           onPill: _navy,
-          idle: Color(0xFF9FB3C8),
-          outline: _navy,
+          idle: Color(0xFFC3D0DD),
         )
       : const _NavPalette(
-          bar: Colors.white,
-          ring: AppColors.swatchE3E8EE,
-          pill: _navy,
-          onPill: Colors.white,
-          idle: Color(0xFF8A97A6),
-          outline: Colors.white,
+          pill: Color(0xF5FFFFFF),
+          onPill: _navy,
+          idle: Color(0xFF4A5C6E),
         );
 
   // Fixed 2026-09-17 per explicit request ("The app should be closed using
@@ -177,15 +175,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     // scroll direction (see home_screen.dart); every other tab ignores it
     // and always shows the nav bar, exactly as before.
     final navVisible = !isHomeTab || ref.watch(bottomNavVisibleProvider);
-    // True only on the Home screen itself ('/'). _currentIndex() falls back to
-    // 0 for every pushed page (categories, product / service detail, booking
-    // flow ...), so isHomeTab can't be used to tell them apart.
-    final onHomeScreen = GoRouterState.of(context).uri.path == AppRoutes.home;
-    // Only the Home screen itself (whose nav bar hides on scroll) lets content
-    // run behind the floating pill. Every other screen — including the pages
-    // opened from Home (categories, products, recipes …) — is laid out ABOVE
-    // the pill, so the last row of a list and its Add buttons can always be
-    // scrolled clear of the footer.
+    final path = GoRouterState.of(context).uri.path;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // The bar, its gap and the phone's own gesture area.
+    final navSpace = kGlassNavHeight + kGlassNavGap + MediaQuery.paddingOf(context).bottom;
 
     return PopScope(
       // Only Home is this shell's root with nowhere left to pop to, so
@@ -220,15 +213,31 @@ class _AppShellState extends ConsumerState<AppShell> {
         // under _FloatingActionButtonTransition. This app never uses a FAB
         // here, so removing the animation removes the race entirely.
         floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
-        // Home: page content runs behind the floating pill (no blank band
-        // while scrolling, and the pill hides/shows without a layout jump).
-        // Page content paints behind the floating pill; scroll views add the nav inset as bottom padding.
-        extendBody: onHomeScreen,
-        body: widget.child,
-        bottomNavigationBar: MediaQuery.of(context).viewInsets.bottom > 0
+        // Every page runs behind the glass bar (no plain strip under it, and the
+        // bar hides/shows without a layout jump). Pages get the bar's room as
+        // bottom padding - see nav_space.dart. It is the bar's full height even
+        // while the bar is hidden, so nothing moves when it comes back.
+        extendBody: true,
+        body: Builder(
+          builder: (context) {
+            final media = MediaQuery.of(context);
+            // Always the same widgets, whether the keyboard is open or not: a page being typed in must not be rebuilt.
+            return MediaQuery(
+              data: keyboardOpen
+                  ? media
+                  : media.copyWith(
+                      padding: media.padding.copyWith(bottom: navSpace),
+                      viewPadding: media.viewPadding.copyWith(bottom: navSpace),
+                    ),
+              child: widget.child,
+            );
+          },
+        ),
+        bottomNavigationBar: keyboardOpen
             ? const SizedBox.shrink()
-            // heightFactor + opacity tuck the bar down in one motion (no
-            // hard size snap / desynced fade).
+            // heightFactor slides the bar off the bottom edge in one motion.
+            // No Opacity here: inside a fading layer the glass cannot see
+            // the page behind it and its blur would flicker off.
             : TweenAnimationBuilder<double>(
                 tween: Tween<double>(end: navVisible ? 1.0 : 0.0),
                 duration: const Duration(milliseconds: 320),
@@ -238,17 +247,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                 builder: (context, t, child) {
                   final v = t.clamp(0.0, 1.0);
                   return ClipRect(
+                    // Only clip once it is gone, so the soft shadow is never cut.
+                    clipBehavior: v < 0.05 ? Clip.hardEdge : Clip.none,
                     child: Align(
                       alignment: Alignment.topCenter,
                       heightFactor: v,
-                      child: Opacity(
-                        opacity: v,
-                        child: Transform.translate(
-                          offset: Offset(0, (1 - v) * 18),
-                          child: IgnorePointer(
-                            ignoring: v < 0.05,
-                            child: child,
-                          ),
+                      child: Transform.translate(
+                        offset: Offset(0, (1 - v) * 18),
+                        child: IgnorePointer(
+                          ignoring: v < 0.05,
+                          child: child,
                         ),
                       ),
                     ),
@@ -257,7 +265,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 child: SafeArea(
                   top: false,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, kGlassNavGap),
                     child: AdaptiveWidth(
                       maxWidth: AppResponsive.navMaxWidth(context),
                       alignment: Alignment.bottomCenter,
@@ -269,12 +277,19 @@ class _AppShellState extends ConsumerState<AppShell> {
                         builder: (context, aiOpen, _) {
                           final aiIndex =
                               AppShell._tabs.indexWhere((t) => t.isAiTab);
-                          return _buildNavBar(
-                            context,
-                            aiOpen && aiIndex >= 0
-                                ? aiIndex
-                                : currentIndex,
-                            totalCartCount,
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: _buildNavBar(
+                                  context,
+                                  aiOpen && aiIndex >= 0
+                                      ? aiIndex
+                                      : appShellHighlightedIndex(path, currentIndex),
+                                  totalCartCount,
+                                ),
+                              ),
+                              _PreOrderButton(path: path),
+                            ],
                           );
                         },
                       ),
@@ -289,63 +304,34 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// Floating nav: expanding active pill (icon + label) with smooth slide.
   Widget _buildNavBar(BuildContext context, int currentIndex, int cartCount) {
     const tabs = AppShell._tabs;
-    const barPad = 6.0;
+    const barPad = 5.0;
     const duration = Duration(milliseconds: 300);
     const curve = Curves.easeOutCubic;
     final user = ref.watch(currentUserProvider);
 
-    return Container(
-      height: 60,
+    return GlassCapsule(
+      child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: barPad),
-      decoration: BoxDecoration(
-        color: _pal.bar,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navy.withValues(alpha: 0.10),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
       child: LayoutBuilder(
         builder: (context, c) {
           final w = c.maxWidth;
           final activeW = (w * 0.32).clamp(92.0, 118.0);
-          final otherW = (w - activeW) / (tabs.length - 1);
+          // On the Pre-order page no tab is selected: all are equally wide.
+          final none = currentIndex < 0;
+          final otherW = none ? w / tabs.length : (w - activeW) / (tabs.length - 1);
           double left(int i) =>
-              i <= currentIndex ? i * otherW : i * otherW + (activeW - otherW);
+              none || i <= currentIndex ? i * otherW : i * otherW + (activeW - otherW);
           double widthOf(int i) => i == currentIndex ? activeW : otherW;
 
           return Stack(
             alignment: Alignment.centerLeft,
             children: [
-              AnimatedPositioned(
-                duration: duration,
-                curve: curve,
-                left: left(currentIndex),
-                top: 7,
-                bottom: 7,
-                width: activeW,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: _pal.pill,
-                    borderRadius: BorderRadius.circular(22),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _pal.pill.withValues(alpha: 0.28),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                ),
+              FluidPill(
+                // With no tab selected it flows out towards the Pre-order button.
+                left: none ? w - otherW : left(currentIndex),
+                width: none ? otherW : activeW,
+                visible: !none,
+                color: _pal.pill,
               ),
               for (int i = 0; i < tabs.length; i++)
                 AnimatedPositioned(
@@ -367,6 +353,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           );
         },
       ),
+      ),
     );
   }
 
@@ -383,7 +370,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     Widget icon;
     if (tab.isAiTab) {
       // The AI Mitra robot animation instead of the sparkle glyph (falls back to the sparkle if it cannot load).
-      icon = SizedBox(
+      icon = RepaintBoundary(
+        child: SizedBox(
         width: 30,
         height: 30,
         child: ClipRect(
@@ -399,6 +387,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               ),
             ),
           ),
+        ),
         ),
       );
     } else if (tab.route == AppRoutes.profile &&
@@ -417,6 +406,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         child: ClipOval(
           child: CachedNetworkImage(
             imageUrl: avatarUrl,
+            cacheManager: AppCache.personalPictures,
             fit: BoxFit.cover,
             memCacheWidth: 96,
             errorWidget: (_, __, ___) => Icon(
@@ -452,7 +442,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   color: AppColors.error,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: selected ? _pal.pill : _pal.bar,
+                    color: Colors.white,
                     width: 1.5,
                   ),
                 ),
@@ -541,6 +531,49 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
+/// The round Pre-order (bulk booking) button next to the bar. Name, colour and on/off come from the admin portal
+/// (Mobile foundation > Remote settings, preorder_button_*); it also goes away by itself once the app knows that
+/// nothing is open for pre-order.
+class _PreOrderButton extends ConsumerWidget {
+  const _PreOrderButton({required this.path});
+
+  /// The page that is open now.
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final config = ref.watch(remoteConfigProvider);
+    final show = config.boolSetting('preorder_button_enabled') && ref.watch(preOrderOpenProvider) != false;
+    final color = navActionColor(config.stringSetting('preorder_button_color'));
+    final hop = config.intSetting('preorder_button_jump_seconds');
+    final active = appShellHighlightedIndex(path, 0) < 0;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      clipBehavior: Clip.none,
+      child: !show
+          ? const SizedBox(height: kGlassNavHeight)
+          : Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: LittleHop(
+                // Seconds between hops from the admin portal; 0 = stand still. Quiet while its own page is open.
+                every: Duration(seconds: hop <= 0 ? 0 : hop.clamp(3, 120)),
+                enabled: !active,
+                child: NavActionButton(
+                  icon: PreOrderGlyph(badge: color),
+                  label: config.stringSetting('preorder_button_label').trim(),
+                  color: color,
+                  active: active,
+                  onTap: () {
+                    if (path != AppRoutes.prebooking) context.push(AppRoutes.prebooking);
+                  },
+                ),
+              ),
+            ),
+    );
+  }
+}
+
 class _TabItem {
   const _TabItem({
     required this.label,
@@ -563,16 +596,18 @@ class _TabItem {
 
 class _NavPalette {
   const _NavPalette({
-    required this.bar,
-    required this.ring,
     required this.pill,
     required this.onPill,
     required this.idle,
-    required this.outline,
   });
 
-  final Color bar, ring, pill, onPill, idle, outline;
+  final Color pill, onPill, idle;
 }
+
+/// The tab to highlight, or -1 for none: on the Pre-order page only its own round button is active.
+@visibleForTesting
+int appShellHighlightedIndex(String path, int tabIndex) =>
+    path == AppRoutes.prebooking || path.startsWith('${AppRoutes.prebooking}/') ? -1 : tabIndex;
 
 /// Which bottom-bar tab a route belongs to. Pages that open from a tab without being a tab themselves count as part
 /// of it - a grocery order (and its return page) belongs to Bookings. Anything unknown falls back to Home.

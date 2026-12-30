@@ -485,6 +485,7 @@ class _CategoryTileGridLayout extends ConsumerWidget {
             final labelH = _tallestLabel(context, categories.map((c) => c.category.name), tileW, 11.5);
             final rowH = (section.showCategoryImage ? tileW : 0) + 6 + labelH + (section.showCategoryProductCount ? 14 : 0);
             return GridView.builder(
+            padding: EdgeInsets.zero,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: categories.length,

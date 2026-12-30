@@ -259,6 +259,7 @@ class _GroceryHubBestsellerTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                     child: GridView.builder(
+                      padding: EdgeInsets.zero,
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: 4,
                       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -389,6 +390,7 @@ class _AdminBestsellerTile extends StatelessWidget {
                             ),
                           )
                         : GridView.builder(
+                            padding: EdgeInsets.zero,
                             physics: const NeverScrollableScrollPhysics(),
                             itemCount: 4,
                             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(

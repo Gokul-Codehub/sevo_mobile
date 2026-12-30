@@ -81,10 +81,13 @@ class PreBookDay {
 }
 
 class PreBookSlots {
-  const PreBookSlots({required this.warehouseId, required this.days, required this.sameDayEnabled});
+  const PreBookSlots({required this.warehouseId, required this.days, required this.sameDayEnabled, this.codEnabled = false});
   final int? warehouseId;
   final List<PreBookDay> days;
   final bool sameDayEnabled;
+
+  /// Pay on delivery is allowed for pre-orders (admin: Remote settings > preorder_cod_enabled). Off unless the server says so.
+  final bool codEnabled;
 
   factory PreBookSlots.fromJson(dynamic data) {
     final m = data is Map ? Map<String, dynamic>.from(data) : const <String, dynamic>{};
@@ -106,6 +109,7 @@ class PreBookSlots {
       warehouseId: int.tryParse((m['warehouse_id'] ?? '').toString()),
       days: days,
       sameDayEnabled: m['same_day_slots_enabled'] == true,
+      codEnabled: m['cod_enabled'] == true,
     );
   }
 }

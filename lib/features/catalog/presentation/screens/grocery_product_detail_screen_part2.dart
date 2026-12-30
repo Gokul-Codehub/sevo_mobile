@@ -658,9 +658,9 @@ class _BottomActions extends ConsumerWidget {
               _StepButton(
                 icon: Icons.add_rounded,
                 filled: true,
-                dimmed: atMax,
+                dimmed: atMax && !canPreOrderMore(ref, product),
                 onTap: atMax
-                    ? () => AppToast.show(context, 'Only ${product.maxQuantity} in stock', type: AppToastType.error)
+                    ? () => askForMoreThanStock(context, ref, product)
                     : () {
                         ref.read(cartProvider.notifier).updateQuantity(product.id, quantityInCart + 1);
                         AppToast.addedToCart(context, product.title, imageUrl: product.imageUrl);

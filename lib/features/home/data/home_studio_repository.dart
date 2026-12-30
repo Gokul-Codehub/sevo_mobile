@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:flutter/painting.dart' show ImageConfiguration;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/storage/app_cache.dart';
+import '../../../core/utils/image_url_helper.dart';
 import '../../addresses/domain/address_notifier.dart' show selectedAddressProvider;
 import '../../../core/utils/app_logger.dart';
 
@@ -294,11 +294,9 @@ class HomeStudioRepository {
         if (budget == 0) return;
         if (!url.startsWith('http')) continue;
         budget--;
-        try {
-          CachedNetworkImageProvider(url).resolve(ImageConfiguration.empty);
-        } catch (e) {
-          AppLogger.d('[SWALLOWED]', 'home_studio_repository:292 $e'); // best-effort; logged in debug builds only
-        }
+        // Into the same cache the pictures are shown from. It went into a second one before: downloaded twice, and kept in
+        // memory at full size.
+        unawaited(AppCache.pictures.getSingleFile(ImageUrlHelper.resolve(url) ?? url).then<void>((_) {}, onError: (Object _) {}));
       }
     }
   }

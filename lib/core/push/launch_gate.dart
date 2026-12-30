@@ -13,6 +13,10 @@ class LaunchGate {
 
   static bool _restoredFromBackground = false;
 
+  /// True for the whole run when Android brought the app back after closing it in the background.
+  static bool get wasRestored => _wasRestored;
+  static bool _wasRestored = false;
+
   /// Asks Android whether this start is the app coming back after the system closed it in the background (same
   /// visit) rather than a real launch. Android only; anything else (iOS, web, an error) counts as a real launch.
   static Future<void> detectRestore() async {
@@ -25,6 +29,7 @@ class LaunchGate {
     } catch (_) {
       _restoredFromBackground = false;
     }
+    _wasRestored = _restoredFromBackground;
   }
 
   /// Read once (and cleared): a later in-app restart (logout, session expiry) is a fresh start again.

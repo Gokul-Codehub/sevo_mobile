@@ -86,6 +86,13 @@ class SecureStorage {
   Future<void> clearCartStorage() =>
       _storage.delete(key: 'calservices_persistent_cart');
 
+  /// Checkouts of which the outcome is not known yet, see CheckoutCleanup. Null forgets them.
+  Future<String?> getPendingCheckoutsJson() => _storage.read(key: 'calservices_pending_checkouts');
+
+  Future<void> setPendingCheckoutsJson(String? json) => json == null
+      ? _storage.delete(key: 'calservices_pending_checkouts')
+      : _storage.write(key: 'calservices_pending_checkouts', value: json);
+
   // ── Selected Address Storage ──────────────────────────────────────────────
   Future<String?> getSelectedAddressJson() =>
       _storage.read(key: 'calservices_selected_address');
@@ -156,9 +163,18 @@ class SecureStorage {
     await _storage.delete(key: Env.keyUserJson);
     // The cart and the address in use belong to the signed-in person: they never carry over to the next one.
     await _storage.delete(key: 'calservices_persistent_cart');
+    await _storage.delete(key: 'calservices_pending_checkouts');
     await _storage.delete(key: 'calservices_selected_address');
     await _storage.delete(key: 'calservices_recently_viewed');
+    try {
+      await onSignedOut?.call().timeout(const Duration(seconds: 3));
+    } catch (e) {
+      AppLogger.d('[Cache]', 'copies of the signed-out account not cleared: $e');
+    }
   }
+
+  /// Removes the saved copies that belong to the account (set by AppCache); part of every way of signing out.
+  static Future<void> Function()? onSignedOut;
 
   // ── Has active session ────────────────────────────────────────────────────
   Future<bool> hasAccessToken() async {

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../shared/widgets/app_remote_image.dart';
 import '../../home/data/homepage_repository.dart' show MobileHomeTheme;
 import '../data/stores_repository.dart';
+import 'store_icon.dart';
 
 /// Header colours for a store tab: the store's own tint, a touch deeper at the top easing to almost white, the same
 /// "deeper on top, paler below" shape as the Groceries yellow, so the header changes colour with the store.
@@ -68,13 +68,7 @@ class StoreTabBar extends ConsumerWidget {
           label: s.name,
           icon: s.iconUrl.isEmpty
               ? const Icon(Icons.storefront_rounded)
-              : AppRemoteImage(
-                  imageUrl: s.iconUrl,
-                  rawPath: s.iconUrl,
-                  title: s.name,
-                  fit: BoxFit.contain,
-                  fallbackWidget: const Icon(Icons.storefront_rounded),
-                ),
+              : StoreIcon(url: s.iconUrl),
           selected: selected == s.slug,
           ink: ink,
           compact: compact,

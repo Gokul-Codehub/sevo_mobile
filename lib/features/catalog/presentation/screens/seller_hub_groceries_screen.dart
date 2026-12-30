@@ -1,6 +1,5 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -9,13 +8,15 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/widgets/cart_pill_bar.dart';
 import '../../../../shared/widgets/app_remote_image.dart';
 import '../../../../shared/widgets/common_widgets.dart';
+import '../../../../shared/widgets/listing_skeleton.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../../shared/widgets/slow_load_gate.dart';
 import '../../../booking/domain/booking_models.dart';
 import '../../../booking/domain/cart_notifier.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../widgets/delivery_zone_banner.dart';
-import '../widgets/product_card.dart';
+import '../widgets/department_product_grid.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 /// Browse the vendor's real Seller Hub grocery catalog by its admin-managed
 /// department tree ("Superadmin Console → Seller Hub → Categories") — the
@@ -23,7 +24,7 @@ import '../widgets/product_card.dart';
 /// uses for Vegetable Inventory produce (see CategoryDetailScreen), applied
 /// to packaged groceries (Oils & Ghee, Dairy & Beverages, Pantry, etc.)
 /// sourced from [marketplaceCategoryTreeProvider] /
-/// [marketplaceProductsByCategoryProvider] instead of the Vegetable
+/// [departmentProductsProvider] instead of the Vegetable
 /// Inventory tree.
 ///
 /// Added 2026-09-25. Deliberately separate from [GroceryHubCategoryScreen]
@@ -142,7 +143,13 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
     // between null and a widget as cart contents changed — exactly what
     // this screen's own cart bar does below). AppBar works standalone; it
     // only needs a Navigator for the back button, not a Scaffold.
-    return Container(
+    final cartBar = _buildCartBar(context, cartItems);
+    // Room below the last item: the navigation bar, plus the cart pill while it shows.
+    final endSpace = MediaQuery.paddingOf(context).bottom + (cartBar == null ? 0 : CartPillBar.height);
+    return FloatingBarStack(
+      bar: cartBar,
+      barHeight: CartPillBar.height,
+      child: Container(
       color: AppColors.background,
       child: Column(
         children: [
@@ -186,20 +193,10 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
           const DeliveryZoneBanner(),
           Expanded(
             child: treeAsync.when(
-        loading: () => const SlowLoadGate(
+        loading: () => SlowLoadGate(
           embedded: true,
-          skeleton: Padding(
-            padding: EdgeInsets.all(20),
-            child: Column(
-              children: [
-                ShimmerCard(height: 100),
-                SizedBox(height: 12),
-                ShimmerCard(height: 100),
-                SizedBox(height: 12),
-                ShimmerCard(height: 100),
-              ],
-            ),
-          ),
+          skeleton: const ListingSkeleton(grid: true),
+          onRetry: () => ref.invalidate(marketplaceCategoryTreeProvider),
         ),
         error: (err, st) => Center(
           child: ErrorStateWidget(
@@ -352,7 +349,7 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
                 width: 78,
                 color: Colors.white,
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: EdgeInsets.only(top: 8, bottom: 8 + endSpace),
                   children: railTiles,
                 ),
               ),
@@ -368,9 +365,10 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
                       child: child,
                     ),
                   ),
-                  child: _DepartmentProductGrid(
+                  child: DepartmentProductGrid(
                     key: ValueKey(gridId),
                     departmentId: gridId,
+                    nextId: canAdvance ? nextDept.id : null,
                     nextLabel: canAdvance ? nextDept.name : null,
                     onNext: canAdvance ? () => setState(() => _selectedSubcategoryId = nextDept.id) : null,
                   ),
@@ -381,9 +379,9 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
         },
             ),
           ),
-          ?_buildCartBar(context, cartItems),
         ],
       ),
+    ),
     );
   }
 
@@ -397,118 +395,6 @@ class _SellerHubGroceriesScreenState extends ConsumerState<SellerHubGroceriesScr
     if (itemCount == 0) return null;
 
     return CartPillBar(itemCount: itemCount, subtotal: subtotal.toString());
-  }
-}
-
-class _DepartmentProductGrid extends ConsumerWidget {
-  const _DepartmentProductGrid({super.key, required this.departmentId, this.nextLabel, this.onNext});
-
-  final int departmentId;
-
-  /// Name of the next category and the action that opens it (null on the last category).
-  final String? nextLabel;
-  final VoidCallback? onNext;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pageAsync = ref.watch(marketplaceProductsByCategoryProvider(departmentId));
-
-    return pageAsync.when(
-      loading: () => const SlowLoadGate(
-        embedded: true,
-        skeleton: Padding(
-          padding: EdgeInsets.all(12),
-          child: Column(
-            children: [
-              ShimmerCard(height: 140),
-              SizedBox(height: 12),
-              ShimmerCard(height: 140),
-            ],
-          ),
-        ),
-      ),
-      error: (err, st) => Center(
-        child: ErrorStateWidget(
-          message: 'Could not load this department right now.',
-          onRetry: () => ref.invalidate(marketplaceProductsByCategoryProvider(departmentId)),
-        ),
-      ),
-      data: (page) {
-        final items = page.products.map((p) => p.toServiceItem()).toList();
-        if (items.isEmpty) {
-          final outOfArea = ref.watch(deliveryZoneProvider).valueOrNull?.status == DeliveryZoneStatus.unserviceable;
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-              child: EmptyStateWidget(
-                title: outOfArea ? 'We do not deliver here yet' : 'Nothing Here Yet',
-                subtitle: outOfArea
-                    ? 'Choose a different delivery address to see what is available.'
-                    : 'No products in this department right now.',
-                emoji: outOfArea ? '📍' : '📦',
-              ),
-            ),
-          );
-        }
-
-        final rows = <Widget>[];
-        for (var i = 0; i < items.length; i += 2) {
-          final hasSecond = i + 1 < items.length;
-          final rowIndex = i ~/ 2;
-          rows.add(
-            FadeSlideIn(
-              index: rowIndex,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: FadeSlideIn(index: i ~/ 2, offset: 18, child: RepaintBoundary(child: ProductCard(service: items[i])))),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: hasSecond
-                          ? FadeSlideIn(index: i ~/ 2, offset: 18, child: RepaintBoundary(child: ProductCard(service: items[i + 1])))
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-
-        return RefreshIndicator(
-          onRefresh: () async {
-            ref.invalidate(marketplaceProductsByCategoryProvider(departmentId));
-            try {
-              await ref.read(marketplaceProductsByCategoryProvider(departmentId).future);
-            } on Object {
-              // The screen's own error state shows the failure; the spinner just stops.
-            }
-          },
-          child: _NextCategoryScroller(
-            nextLabel: nextLabel,
-            onNext: onNext,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(12, 12, 12, 16 + MediaQuery.paddingOf(context).bottom),
-              children: [
-                ...rows,
-                if (nextLabel != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 8),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Icon(Icons.keyboard_double_arrow_up_rounded, size: 18, color: Color(0xFF157038)),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text('Keep scrolling for $nextLabel', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF157038)))),
-                    ]),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
   }
 }
 
@@ -612,53 +498,6 @@ class _DepartmentRailTile extends StatelessWidget {
         ),
       ),
       ),
-    );
-  }
-}
-
-/// Watches a list for a pull past its end and, when the customer pulls far enough and lets go, calls [onNext].
-class _NextCategoryScroller extends StatefulWidget {
-  const _NextCategoryScroller({required this.child, this.nextLabel, this.onNext});
-  final Widget child;
-  final String? nextLabel;
-  final VoidCallback? onNext;
-
-  @override
-  State<_NextCategoryScroller> createState() => _NextCategoryScrollerState();
-}
-
-class _NextCategoryScrollerState extends State<_NextCategoryScroller> {
-  double _pull = 0;
-  bool _armed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.onNext == null) return widget.child;
-    return NotificationListener<ScrollNotification>(
-      onNotification: (n) {
-        if (n.depth != 0) return false;
-        if (n is ScrollStartNotification) {
-          _pull = 0;
-          _armed = false;
-        } else if (n is OverscrollNotification) {
-          if (n.overscroll > 0) _pull += n.overscroll;
-        } else if (n is ScrollUpdateNotification) {
-          final over = n.metrics.pixels - n.metrics.maxScrollExtent;
-          if (over > _pull) _pull = over; // bouncing physics (iOS) goes past the end instead of reporting overscroll
-        }
-        if (!_armed && _pull >= 70) {
-          _armed = true;
-          HapticFeedback.selectionClick();
-        }
-        if (n is ScrollEndNotification) {
-          final go = _armed;
-          _pull = 0;
-          _armed = false;
-          if (go) widget.onNext?.call();
-        }
-        return false;
-      },
-      child: widget.child,
     );
   }
 }

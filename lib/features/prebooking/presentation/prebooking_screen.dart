@@ -1,4 +1,6 @@
 
+import 'dart:async';
+
 import '../../../shared/widgets/cart_fly.dart' show flyToCart;
 import '../../booking/presentation/screens/cart_host_screen.dart' show cartTabProvider;
 import 'package:flutter/material.dart';
@@ -16,8 +18,11 @@ import '../../catalog/data/marketplace_catalog_repository.dart' show marketplace
 import 'prebookings_view.dart' show openMyPreBookings;
 import '../data/prebooking_models.dart';
 import '../data/prebooking_repository.dart';
+import '../domain/prebook_search.dart';
 import '../domain/prebooking_cart.dart';
+import 'prebook_page_banner.dart';
 import 'prebook_sync_notice.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 const Color _green = Color(0xFF157038);
 const Color _page = Color(0xFFF6F8F6);
@@ -39,8 +44,32 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
   final _scroll = ScrollController();
   final Map<int, GlobalKey> _keys = {};
 
+  final _search = TextEditingController();
+  Timer? _debounce;
+
+  /// What is in the search box, and the same a moment later (that one is sent to the server).
+  String _typed = '';
+  String _asked = '';
+
+  void _onSearch(String text) {
+    final q = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (q.isEmpty != _typed.isEmpty && _scroll.hasClients) _scroll.jumpTo(0);
+    setState(() => _typed = q);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _asked = q);
+    });
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    _onSearch('');
+  }
+
   @override
   void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
     _bump.dispose();
     _scroll.dispose();
     super.dispose();
@@ -77,6 +106,75 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
     }
   }
 
+  /// Three cards in a row, the same on the full list and in the search results.
+  Widget _grid(List<PreBookProduct> products) => SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        sliver: SliverLayoutBuilder(
+          builder: (context, sc) {
+            const spacing = 10.0;
+            final cellW = (sc.crossAxisExtent - spacing * 2) / 3;
+            final cellH = ProductCard.groceryCardHeight(cardWidth: cellW);
+            return SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: spacing,
+                mainAxisSpacing: 14,
+                childAspectRatio: cellW / cellH,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (_, i) => RepaintBoundary(
+                  key: ValueKey(products[i].sellerProductId),
+                  child: _PreBookCard(product: products[i], cellW: cellW, cellH: cellH, onAdded: _fly),
+                ),
+                childCount: products.length,
+              ),
+            );
+          },
+        ),
+      );
+
+  /// The page while something is typed: only pre-order products that match.
+  List<Widget> _results(List<PreBookCategory> cats, int count) {
+    final local = matchPreBook(cats, _typed);
+    final async = ref.watch(preBookSearchProvider(_asked));
+    // The answer for an earlier text says nothing about this one.
+    final server = _asked == _typed ? async.valueOrNull : null;
+    final waiting = _typed.length >= 2 && (_asked != _typed || async.isLoading);
+    final found = mergePreBookResults(cats, local, server);
+    final bottom = SliverToBoxAdapter(child: SizedBox(height: 24 + (count > 0 ? 0 : MediaQuery.paddingOf(context).bottom)));
+    if (found.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: waiting
+              ? const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CircularProgressIndicator(color: _green, strokeWidth: 2.6)))
+              : PreBookNoResults(
+                  query: _typed,
+                  onShopSearch: () => context.push('/search/groceries?q=${Uri.encodeQueryComponent(_typed)}'),
+                  onShowAll: _clearSearch,
+                ),
+        ),
+        bottom,
+      ];
+    }
+    final closest = local.isEmpty && server != null && !server.exact;
+    final corrected = local.isEmpty ? server?.didYouMean : null;
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        sliver: SliverToBoxAdapter(
+          child: Text(
+            closest
+                ? 'No exact match. The closest items you can pre-order:'
+                : '${found.length} ${found.length == 1 ? 'item' : 'items'} to pre-order for "${corrected ?? _typed}"',
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+          ),
+        ),
+      ),
+      _grid(found),
+      bottom,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     showPreBookSyncNotice(context, ref);
@@ -96,6 +194,13 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
             child: const Text('My pre-orders', style: TextStyle(fontWeight: FontWeight.w800, color: _green)),
           ),
         ],
+        // Always in reach while the list scrolls; not shown when there is nothing to search.
+        bottom: (async.valueOrNull ?? const []).isEmpty
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(60),
+                child: PreBookSearchBox(controller: _search, onChanged: _onSearch, onClear: _clearSearch),
+              ),
       ),
       body: async.when(
         loading: () => const LoadingState(),
@@ -117,37 +222,18 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
             child: CustomScrollView(
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: _typed.isNotEmpty ? _results(cats, count) : [
+                const SliverToBoxAdapter(child: PreBookPageBanner()),
                 SliverToBoxAdapter(child: _Basket()),
                 for (final c in cats) ...[
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
                     sliver: SliverToBoxAdapter(child: Text(c.name, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.navy))),
                   ),
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverLayoutBuilder(
-                      builder: (context, sc) {
-                        const spacing = 10.0;
-                        final cellW = (sc.crossAxisExtent - spacing * 2) / 3;
-                        final cellH = ProductCard.groceryCardHeight(cardWidth: cellW);
-                        return SliverGrid(
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            crossAxisSpacing: spacing,
-                            mainAxisSpacing: 14,
-                            childAspectRatio: cellW / cellH,
-                          ),
-                          delegate: SliverChildBuilderDelegate(
-                            (_, i) => RepaintBoundary(child: _PreBookCard(product: c.products[i], cellW: cellW, cellH: cellH, onAdded: _fly)),
-                            childCount: c.products.length,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                  _grid(c.products),
                 ],
-                SliverToBoxAdapter(child: SizedBox(height: count > 0 ? 110 : 24)),
+                SliverToBoxAdapter(child: SizedBox(height: 24 + (count > 0 ? 0 : MediaQuery.paddingOf(context).bottom))),
               ],
             ),
           );
@@ -155,7 +241,8 @@ class _PreBookingScreenState extends ConsumerState<PreBookingScreen> with Ticker
       ),
       bottomNavigationBar: count == 0
           ? null
-          : SafeArea(
+          : AboveNavBar(
+              color: Colors.white,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x14000000), blurRadius: 16, offset: Offset(0, -4))]),
@@ -332,4 +419,70 @@ class _PreBookCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The page's own search box: it only looks through the pre-order products.
+class PreBookSearchBox extends StatelessWidget {
+  const PreBookSearchBox({super.key, required this.controller, required this.onChanged, required this.onClear});
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+        child: SizedBox(
+          height: 46,
+          child: TextField(
+            controller: controller,
+            onChanged: onChanged,
+            textInputAction: TextInputAction.search,
+            autocorrect: false, // it "repairs" Tamil words typed in English letters
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.navy),
+            decoration: InputDecoration(
+              hintText: 'Search pre-order items',
+              hintStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.textHint),
+              filled: true,
+              fillColor: _page,
+              contentPadding: EdgeInsets.zero,
+              prefixIcon: const Icon(Icons.search_rounded, size: 21, color: AppColors.textSecondary),
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (_, v, __) => v.text.isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton(tooltip: 'Clear search', onPressed: onClear, icon: const Icon(Icons.close_rounded, size: 19, color: AppColors.textSecondary)),
+              ),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFD9E2DC))),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _green, width: 1.5)),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Nothing on the pre-order list fits. The item may well be in the shop, so that is one tap away.
+class PreBookNoResults extends StatelessWidget {
+  const PreBookNoResults({super.key, required this.query, required this.onShopSearch, required this.onShowAll});
+  final String query;
+  final VoidCallback onShopSearch;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(28, 48, 28, 0),
+        child: Column(children: [
+          const Icon(Icons.search_off_rounded, size: 44, color: AppColors.textHint),
+          const SizedBox(height: 12),
+          Text('"$query" is not on the pre-order list', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy)),
+          const SizedBox(height: 6),
+          const Text('It may be available today in Groceries.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: onShopSearch,
+            style: FilledButton.styleFrom(backgroundColor: _green, minimumSize: const Size(220, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23))),
+            child: const Text('Search in Groceries', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          TextButton(onPressed: onShowAll, child: const Text('Show all pre-order items', style: TextStyle(fontWeight: FontWeight.w700, color: _green))),
+        ]),
+      );
 }

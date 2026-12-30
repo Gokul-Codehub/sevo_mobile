@@ -14,6 +14,7 @@ import '../../../../shared/widgets/state_widgets.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
 import '../../../feedback/presentation/widgets/review_photo_picker.dart';
 import '../../data/support_requests_repository.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 AppBar _bar(BuildContext context, String title, {List<Widget>? actions}) => AppBar(
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy, fontSize: 18)),
@@ -78,7 +79,7 @@ class SupportRequestsScreen extends ConsumerWidget {
               return RefreshRunner.run(context, [() => ref.read(supportRequestsProvider.future)]);
             },
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 90 + MediaQuery.paddingOf(context).bottom),
               children: [
                 for (var i = 0; i < list.length; i++)
                   FadeSlideIn(index: i, child: _RequestCard(request: list[i])),
@@ -342,7 +343,8 @@ class _NewSupportRequestScreenState extends ConsumerState<NewSupportRequestScree
           ],
         ],
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: AboveNavBar(
+        color: Colors.white,
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           decoration: BoxDecoration(
@@ -576,7 +578,7 @@ class _SupportTicketScreenState extends ConsumerState<SupportTicketScreen> {
                 ref.invalidate(supportRequestProvider(widget.id));
                 return RefreshRunner.run(context, [() => ref.read(supportRequestProvider(widget.id).future)]);
               },
-              child: ListView(padding: const EdgeInsets.all(16), children: [
+              child: ListView(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + (r.stage == TicketStage.closed ? MediaQuery.paddingOf(context).bottom : 0)), children: [
                 _Header(request: r),
                 const SizedBox(height: 12),
                 if (r.canReopen || r.canEscalate)
@@ -603,8 +605,8 @@ class _SupportTicketScreenState extends ConsumerState<SupportTicketScreen> {
             ),
           ),
           if (r.stage != TicketStage.closed)
-            SafeArea(
-              top: false,
+            AboveNavBar(
+              color: AppColors.swatchF6F8FA,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                 child: Row(children: [

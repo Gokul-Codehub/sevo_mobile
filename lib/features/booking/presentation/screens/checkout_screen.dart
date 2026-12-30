@@ -26,6 +26,7 @@ import '../../../catalog/domain/catalog_models.dart';
 import '../../../catalog/domain/catalog_providers.dart';
 import '../../../logistics/domain/logistics_providers.dart';
 import '../../../logistics/presentation/widgets/slot_picker_widget.dart';
+import '../../domain/booking_attempt_key.dart';
 import '../../domain/booking_models.dart';
 import '../../domain/booking_providers.dart';
 import '../../domain/cart_notifier.dart';
@@ -92,7 +93,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   /// One key per booking attempt, re-sent on every retry: if the network drops after the server has already created
   /// the booking, the retry returns that same booking instead of creating a second one (and a second charge).
-  /// Cleared only once a booking is confirmed created.
+  /// Cleared once a booking is confirmed created, or once the server clearly refused it (see [keepBookingKeyAfter]).
   String? _bookingKey;
 
   /// Electrician / Plumbing (admin-set categories): a confirmation charge is paid online now and the rest after the
@@ -399,6 +400,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     setState(() => _isLoading = false);
 
     if (result.error != null) {
+      if (!keepBookingKeyAfter(ref.read(bookingActionControllerProvider).error)) _bookingKey = null;
       AppToast.show(context, result.error!, type: AppToastType.error);
     } else if (result.booking != null) {
       _bookingKey = null;

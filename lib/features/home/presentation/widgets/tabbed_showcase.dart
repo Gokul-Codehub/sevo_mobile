@@ -10,6 +10,7 @@ import '../../../catalog/domain/catalog_providers.dart';
 import '../../../catalog/presentation/widgets/product_card.dart';
 import '../../data/home_studio_repository.dart';
 import 'studio_title.dart';
+import 'travelling_tab_bar.dart';
 import 'home_studio_block.dart' show openStudioDestination;
 
 /// Home Studio "Tabbed Showcase": a themed heading (title + emoji + subtitle),
@@ -117,45 +118,11 @@ class _TabbedShowcaseState extends ConsumerState<TabbedShowcase> {
               ),
             ),
           const SizedBox(height: 12),
-          // Tabs
-          Container(
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: accent.withOpacity(0.25)))),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  for (var i = 0; i < tabs.length; i++)
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _index = i),
-                      child: Container(
-                        margin: const EdgeInsets.only(right: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: i == index ? Colors.white.withOpacity(0.85) : Colors.transparent,
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                          border: i == index
-                              ? Border(
-                                  top: BorderSide(color: accent),
-                                  left: BorderSide(color: accent),
-                                  right: BorderSide(color: accent),
-                                )
-                              : null,
-                        ),
-                        child: Text(
-                          tabs[i]['label'].toString(),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: i == index ? FontWeight.w800 : FontWeight.w600,
-                            color: i == index ? accent : AppColors.swatch1A1A1A,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+          TravellingTabBar(
+            labels: [for (final t in tabs) t['label'].toString()],
+            index: index,
+            accent: accent,
+            onSelect: (i) => setState(() => _index = i),
           ),
           const SizedBox(height: 12),
           _TabRail(

@@ -70,6 +70,8 @@ void main() {
       expect(s.days.first.slots.length, 1);
       expect(s.days.first.slots.first.display, '8-10');
       expect(PreBookSlots.fromJson(null).days, isEmpty);
+      expect(s.codEnabled, isFalse); // online only unless the server allows pay on delivery
+      expect(PreBookSlots.fromJson({'cod_enabled': true}).codEnabled, isTrue);
     });
 
     test('a booking parses items and status flags', () {

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/env.dart';
 import '../../../core/errors/api_error.dart';
+import '../../../core/loading/load_queue.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/response_normalizer.dart';
 import '../../addresses/domain/address_notifier.dart' show selectedAddressProvider;
@@ -185,6 +186,12 @@ List<MarketplaceProduct> _inStockFirst(List<MarketplaceProduct> products) => [
       ...products.where((p) => p.inStock),
       ...products.where((p) => !p.inStock),
     ];
+
+/// One card per product (its sizes together), what can be bought first, sold-out ones at the end.
+({List<MarketplaceProduct> inStock, List<MarketplaceProduct> soldOut}) arrangeProducts(List<MarketplaceProduct> rows) {
+  final cards = _collapseVariantGroups(rows);
+  return (inStock: [for (final p in cards) if (p.inStock) p], soldOut: [for (final p in cards) if (!p.inStock) p]);
+}
 
 List<MarketplaceProduct> _collapseVariantGroups(List<MarketplaceProduct> products) {
   final best = <int, MarketplaceProduct>{};
@@ -630,7 +637,9 @@ class MarketplaceCatalogRepository {
     String? brand,
     int page = 1,
     int pageSize = 60,
-    // Fetch EVERY page (100 per request, at most 10) and group the variants once over the whole list. A department
+    // The rows exactly as the server sent them (every size its own row), for a list that arranges several pages itself.
+    bool raw = false,
+    // Fetch EVERY page (100 per request, at most 25) and group the variants once over the whole list. A department
     // screen used to read only the first 60 products (sorted by name), so anything after that - and a product whose
     // sizes fell on both sides of the 60 mark - was simply missing in the app while the website showed it.
     bool allPages = false,
@@ -671,7 +680,7 @@ class MarketplaceCatalogRepository {
       if (!allPages) {
         final r = await fetch(page, pageSize);
         return Success(MarketplaceProductPage(
-          products: _inStockFirst(_collapseVariantGroups(r.products)),
+          products: raw ? r.products : _inStockFirst(_collapseVariantGroups(r.products)),
           count: int.tryParse(r.meta['count']?.toString() ?? '') ?? r.products.length,
           page: int.tryParse(r.meta['page']?.toString() ?? '') ?? page,
           totalPages: int.tryParse(r.meta['total_pages']?.toString() ?? '') ?? 1,
@@ -682,7 +691,7 @@ class MarketplaceCatalogRepository {
       final all = <MarketplaceProduct>[...first.products];
       var totalPages = int.tryParse(first.meta['total_pages']?.toString() ?? '') ?? 1;
       if (totalPages < 1) totalPages = 1;
-      if (totalPages > 10) totalPages = 10;
+      if (totalPages > 25) totalPages = 25; // the shop has grown past 1,800 products: 10 pages left the rest out
       if (totalPages > 1) {
         final rest = await Future.wait([for (var pg = 2; pg <= totalPages; pg++) fetch(pg, 100)]);
         for (final r in rest) {
@@ -1027,10 +1036,8 @@ class DeliveryZone {
 }
 
 /// The full department tree, fetched once and kept alive for the browse
-/// screen's lifetime — never throws to its watcher; an unreachable vendor
-/// just means an empty tree (screen shows its own empty state) rather than
-/// crashing the whole browse screen, same "fail open" convention used
-/// throughout this app's other optional data sources.
+/// screen's lifetime. A failed load is an error, so a browse screen can say so and offer "Try again" instead of
+/// claiming the shop is empty.
 final marketplaceCategoryTreeProvider = FutureProvider.autoDispose<List<MarketplaceCategory>>((ref) async {
   final repo = ref.watch(marketplaceCatalogRepositoryProvider);
   final result = await repo.getCategoryTree();
@@ -1045,7 +1052,8 @@ final marketplaceCategoryTreeProvider = FutureProvider.autoDispose<List<Marketpl
       if (kDebugMode) {
         debugPrint('[SELLER-HUB] category tree FAILED: ${error.message}');
       }
-      return const [];
+      // An error, not an empty shop: Home hides its category sections, the browse pages offer "Try again".
+      throw error;
   }
 });
 
@@ -1186,7 +1194,8 @@ final marketplaceCategoryCoverImagesProvider =
     FutureProvider.autoDispose<Map<int, String>>((ref) async {
   final repo = ref.watch(marketplaceCatalogRepositoryProvider);
   // Both requests start together (the products no longer wait for the category tree).
-  final firstPageFuture = repo.getProducts(page: 1, pageSize: 100);
+  // Quietly: these only fill in pictures, the products on screen go first.
+  final firstPageFuture = LoadAhead.quietly(() => repo.getProducts(page: 1, pageSize: 100));
   final tree = await ref.watch(marketplaceCategoryTreeProvider.future);
 
   final parentOf = <int, int?>{};
@@ -1222,7 +1231,7 @@ final marketplaceCategoryCoverImagesProvider =
     collect(firstResult.data);
     final totalPages = firstResult.data.totalPages.clamp(1, 4);
     if (totalPages > 1) {
-      final rest = await Future.wait([for (var pg = 2; pg <= totalPages; pg++) repo.getProducts(page: pg, pageSize: 100)]);
+      final rest = await LoadAhead.quietly(() => Future.wait([for (var pg = 2; pg <= totalPages; pg++) repo.getProducts(page: pg, pageSize: 100)]));
       for (final r in rest) {
         if (r is Success<MarketplaceProductPage>) collect(r.data);
       }
@@ -1413,8 +1422,8 @@ final marketplaceBasketsProvider =
     case Success(:final data):
       if (data.baskets.isNotEmpty) ref.keepAliveFor(_kCatalogTtl);
       return data.baskets;
-    case Failure():
-      return const [];
+    case Failure(:final error):
+      throw error; // "could not load", not "no combos right now"
   }
 });
 

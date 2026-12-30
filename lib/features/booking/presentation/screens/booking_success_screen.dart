@@ -35,6 +35,7 @@ class BookingSuccessScreen extends ConsumerWidget {
         elevation: 0,
       ),
       body: SafeArea(
+        bottom: false,
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(24, 12, 24, 12 + MediaQuery.paddingOf(context).bottom),
           child: Column(

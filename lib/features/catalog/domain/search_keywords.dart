@@ -83,10 +83,10 @@ int _levenshtein(String a, String b) {
 /// Typo-tolerant match of [query] against known phrases — "mlk" -> milk,
 /// "bananna" -> banana. A phrase matches when one of its words (or the start
 /// of one, for a half-typed word) is within 1–2 edits.
-List<String> fuzzyMatches(String query, Iterable<String> vocabulary, {int limit = 6}) {
+List<String> fuzzyMatches(String query, Iterable<String> vocabulary, {int limit = 6, int? maxDistance}) {
   final q = query.trim().toLowerCase();
   if (q.length < 3) return const [];
-  final maxDist = q.length <= 5 ? 1 : 2;
+  final maxDist = maxDistance ?? (q.length <= 5 ? 1 : 2);
   final hits = <({String phrase, int dist})>[];
   final seen = <String>{};
   for (final phrase in vocabulary) {
@@ -122,7 +122,8 @@ void _cacheFor(Ref<Object?> ref, Duration duration) {
 
 /// Turns the backend's entity suggestions (`GET /api/search/suggestions/`:
 /// categories / services (packages) / products / goods) into keyword phrases.
-/// Services mode uses categories + packages + goods; Groceries mode uses
+/// Services mode uses categories + packages + goods; Groceries mode uses the
+/// server's own search phrases (`keywords`: "sna" -> "snacks") and then
 /// products. Phrases containing what was typed come first.
 List<String> keywordsFromSuggestions(
   Map<String, dynamic> data,
@@ -141,7 +142,11 @@ List<String> keywordsFromSuggestions(
 
   final ordered = mode == SearchMode.services
       ? [...titles('categories'), ...titles('services'), ...titles('goods')]
-      : [...titles('products')];
+      : [
+          if (data['keywords'] is List)
+            ...(data['keywords'] as List).map((e) => e.toString()).take(5),
+          ...titles('products'),
+        ];
 
   final q = query.trim().toLowerCase();
   final seen = <String>{};
@@ -154,6 +159,63 @@ List<String> keywordsFromSuggestions(
   }
   // Synonym-driven hits may not contain the typed text; keep them after.
   return [...matching, ...others].take(8).toList();
+}
+
+/// One suggestion while typing: the phrase, and from newer servers a small picture and the category it leads to.
+class SearchSuggestion {
+  const SearchSuggestion(this.text, {this.imageUrl, this.department = ''});
+
+  final String text;
+  final String? imageUrl;
+  final String department;
+}
+
+/// Everything shown while the customer types: phrases, and (Groceries) the products that already match.
+class SearchTyping {
+  const SearchTyping({this.suggestions = const [], this.products = const [], this.departments = const []});
+
+  final List<SearchSuggestion> suggestions;
+  final List<ServiceItem> products;
+
+  /// Groceries: the categories those products stand in.
+  final List<SearchDepartment> departments;
+
+  factory SearchTyping.fromServer(Map<String, dynamic> data, SearchMode mode, String query) {
+    final extra = <String, SearchSuggestion>{};
+    final items = data['keyword_items'];
+    if (items is List) {
+      for (final m in items.whereType<Map>()) {
+        final text = cleanKeyword('${m['text'] ?? ''}');
+        final image = '${m['image_url'] ?? ''}'.trim();
+        extra[text] = SearchSuggestion(text, imageUrl: image.isEmpty ? null : image, department: '${m['department'] ?? ''}'.trim());
+      }
+    }
+    return SearchTyping(
+      suggestions: [
+        for (final k in keywordsFromSuggestions(data, mode, query)) extra[k] ?? SearchSuggestion(k),
+      ],
+      // Only the newest server search sends `keywords`; what older ones match is too loose to show as products.
+      products: mode == SearchMode.groceries && data['keywords'] is List ? _productsFrom(data['products']) : const [],
+      departments: mode == SearchMode.groceries && data['keywords'] is List ? SearchDepartment.listFrom(data['departments']) : const [],
+    );
+  }
+}
+
+List<ServiceItem> _productsFrom(dynamic raw) => raw is! List
+    ? const []
+    : [
+        for (final m in raw.whereType<Map>())
+          if ('${m['entity_type']}' == 'product' && int.tryParse('${m['entity_id']}') != null)
+            _productFromEntity(SearchEntity.fromJson(Map<String, dynamic>.from(m))),
+      ];
+
+/// What can be offered before the server has answered: earlier suggestions that still fit, then the category names and
+/// trending searches the app already knows.
+List<String> instantSuggestions(String typed, Iterable<String> previous, Iterable<String> known, {int limit = 6}) {
+  final q = typed.trim().toLowerCase();
+  if (q.length < 2) return const [];
+  bool fits(String s) => s.toLowerCase().startsWith(q) || s.toLowerCase().contains(' $q');
+  return <String>{...previous.where(fits), ...known.where(fits)}.take(limit).toList();
 }
 
 /// Trending searches for the empty search box (`GET /api/search/trending/`),
@@ -227,9 +289,16 @@ final searchVocabularyProvider =
 /// exactly what they typed.
 final searchSuggestionsProvider = FutureProvider.autoDispose
     .family<List<String>, ({String q, SearchMode mode})>((ref, p) async {
+  final typing = await ref.watch(searchTypingProvider(p).future);
+  return [for (final s in typing.suggestions) s.text];
+});
+
+/// The same with pictures and matching products, see [SearchTyping].
+final searchTypingProvider = FutureProvider.autoDispose
+    .family<SearchTyping, ({String q, SearchMode mode})>((ref, p) async {
   _cacheFor(ref, const Duration(seconds: 90));
   final q = normalizeQuery(p.q);
-  if (q.length < 2) return const [];
+  if (q.length < 2) return const SearchTyping();
 
   final api = ref.watch(apiClientProvider);
   try {
@@ -237,8 +306,8 @@ final searchSuggestionsProvider = FutureProvider.autoDispose
     final body = response.data;
     final data = body is Map ? (body['data'] ?? body) : null;
     if (data is Map) {
-      final fromServer = keywordsFromSuggestions(Map<String, dynamic>.from(data), p.mode, q);
-      if (fromServer.isNotEmpty) return fromServer;
+      final fromServer = SearchTyping.fromServer(Map<String, dynamic>.from(data), p.mode, q);
+      if (fromServer.suggestions.isNotEmpty || fromServer.products.isNotEmpty) return fromServer;
     }
   } catch (e) {
     AppLogger.d('[SWALLOWED]', 'search_keywords:238 $e'); // best-effort; logged in debug builds only
@@ -246,9 +315,9 @@ final searchSuggestionsProvider = FutureProvider.autoDispose
 
   try {
     final vocab = await ref.watch(searchVocabularyProvider(p.mode).future);
-    return fuzzyMatches(q, vocab);
+    return SearchTyping(suggestions: [for (final k in fuzzyMatches(q, vocab)) SearchSuggestion(k)]);
   } catch (_) {
-    return const [];
+    return const SearchTyping();
   }
 });
 
@@ -386,6 +455,27 @@ class SearchEntity {
   }
 }
 
+/// A category the grocery results stand in ("Chips", "Biscuits & Rusks"), offered as a chip above them.
+class SearchDepartment {
+  const SearchDepartment({required this.id, required this.name, this.count = 0});
+
+  final int id;
+  final String name;
+  final int count;
+
+  static List<SearchDepartment> listFrom(dynamic raw) => raw is! List
+      ? const []
+      : [
+          for (final m in raw.whereType<Map>())
+            if (int.tryParse('${m['id']}') != null && '${m['name'] ?? ''}'.trim().isNotEmpty)
+              SearchDepartment(
+                id: int.parse('${m['id']}'),
+                name: '${m['name']}'.trim(),
+                count: int.tryParse('${m['count']}') ?? 0,
+              ),
+        ];
+}
+
 // ── Paged results ───────────────────────────────────────────────────────────
 
 /// What the results pages show, accumulated page by page
@@ -409,7 +499,27 @@ class SearchPageState {
     this.didYouMean,
     this.serverMessage,
     this.relatedIds = const {},
+    this.departments = const [],
+    this.departmentId,
+    this.serverOrder = false,
+    this.otherTabTotal = 0,
+    this.popular = const [],
   });
+
+  /// The server already put sold-out items where they belong, so the phone keeps its order.
+  final bool serverOrder;
+
+  /// How much the other tab (Services / Groceries) has for this search; 0 when nothing, or unknown.
+  final int otherTabTotal;
+
+  /// Groceries: popular products, sent only when nothing was found.
+  final List<ServiceItem> popular;
+
+  /// Groceries: the categories the results stand in, best first; empty from servers that do not send them.
+  final List<SearchDepartment> departments;
+
+  /// The one of [departments] being shown; null for all of them.
+  final int? departmentId;
 
   /// The server's own spelling suggestion ("tomatto" -> "tomato"), when it corrected the query.
   final String? didYouMean;
@@ -474,6 +584,10 @@ class SearchPageState {
     String? didYouMean,
     String? serverMessage,
     Set<int>? relatedIds,
+    List<SearchDepartment>? departments,
+    bool? serverOrder,
+    int? otherTabTotal,
+    List<ServiceItem>? popular,
   }) =>
       SearchPageState(
         categories: categories ?? this.categories,
@@ -493,6 +607,11 @@ class SearchPageState {
         didYouMean: didYouMean ?? this.didYouMean,
         serverMessage: serverMessage ?? this.serverMessage,
         relatedIds: relatedIds ?? this.relatedIds,
+        departments: departments ?? this.departments,
+        departmentId: departmentId,
+        serverOrder: serverOrder ?? this.serverOrder,
+        otherTabTotal: otherTabTotal ?? this.otherTabTotal,
+        popular: popular ?? this.popular,
       );
 }
 
@@ -648,10 +767,25 @@ class SearchPager extends StateNotifier<SearchPageState> {
   bool _pageHadNoMatch = false;
   int _emptyPages = 0;
 
-  Future<void> retry() {
+  /// Counts the lists started, so an answer that arrives after the customer chose another category is ignored.
+  int _run = 0;
+
+  /// The server's newest search answered: when it finds nothing there is nothing, and the older catalogue match (which
+  /// looks into descriptions and brings unrelated products) is not asked.
+  bool _serverKnowsBest = false;
+
+  Future<void> retry() => _restart(state.departmentId);
+
+  /// Shows only one category of the results; null shows all of them again.
+  Future<void> showDepartment(int? id) =>
+      id == state.departmentId ? Future<void>.value() : _restart(id);
+
+  Future<void> _restart(int? department) {
+    _run++;
     _seenTitles.clear();
     _strict = false;
-    state = const SearchPageState();
+    _emptyPages = 0;
+    state = SearchPageState(departments: state.departments, departmentId: department);
     return _load(1);
   }
 
@@ -666,14 +800,17 @@ class SearchPager extends StateNotifier<SearchPageState> {
       state = state.copyWith(loading: false, loadingMore: false);
       return;
     }
+    final run = _run;
     try {
       final response = await _api.get(
         '/search/results/',
         // `scope` makes the server return only this tab's kind of hits (products for Groceries; categories, services,
         // packages and vehicles for Services), so a page is not wasted on the other tab's items. Older servers ignore it.
-        queryParameters: {'q': query, 'page': page, 'page_size': _pageSize, 'scope': mode.wire, 'light': 1},
+        queryParameters: {'q': query, 'page': page, 'page_size': _pageSize, 'scope': mode.wire, 'light': 1,
+          if (state.departmentId != null) 'category': state.departmentId,
+        },
       );
-      if (!mounted) return;
+      if (!mounted || run != _run) return;
       final body = response.data;
       final raw = body is Map && body['data'] is List ? body['data'] as List : const [];
       final pg = body is Map && body['pagination'] is Map
@@ -683,6 +820,7 @@ class SearchPager extends StateNotifier<SearchPageState> {
         final meta = body is Map && body['meta'] is Map ? body['meta'] as Map : const {};
         final applied = meta['synonyms_applied'];
         _synonymApplied = applied is List && applied.isNotEmpty;
+        _serverKnowsBest = meta['ranking'] == 'smart';
       }
       var entities = raw
           .whereType<Map>()
@@ -702,6 +840,16 @@ class SearchPager extends StateNotifier<SearchPageState> {
         loading: false,
         loadingMore: false,
         clearError: true,
+        departments: page == 1 && state.departmentId == null && body is Map
+            ? SearchDepartment.listFrom(body['departments'])
+            : null,
+        serverOrder: page == 1 ? _serverKnowsBest : null,
+        otherTabTotal: page == 1 && body is Map && body['other_tab'] is Map
+            ? int.tryParse('${(body['other_tab'] as Map)['total']}') ?? 0
+            : null,
+        popular: page == 1 && entities.isEmpty && mode == SearchMode.groceries && body is Map
+            ? _productsFrom(body['recovery_suggestions'])
+            : null,
       );
 
       List<T> merge<T>(List<T> old, Iterable<T> add, Object Function(T) key) {
@@ -803,19 +951,20 @@ class SearchPager extends StateNotifier<SearchPageState> {
           packages: next.packages.where((s) => s.flowType != CatalogFlowType.grocery).toList(),
         );
       }
-      if (page == 1 && nothing) {
+      if (page == 1 && nothing && !_serverKnowsBest) {
         next = await _fallback(next);
       }
+      if (run != _run) return;
       if (mounted) state = next;
       if (mounted && _pageHadNoMatch && next.hasNext && _emptyPages < 3) {
         _pageHadNoMatch = false;
         await _load(page + 1);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || run != _run) return;
       if (page == 1) {
         final fb = await _fallback(state.copyWith(loading: false, loadingMore: false, clearError: true));
-        if (!mounted) return;
+        if (!mounted || run != _run) return;
         final nothing = mode == SearchMode.services ? fb.packages.isEmpty : fb.products.isEmpty;
         state = nothing ? fb.copyWith(error: e) : fb;
       } else {
@@ -941,7 +1090,8 @@ class SearchRefine {
         brands: brands ?? this.brands,
       );
 
-  List<ServiceItem> apply(List<ServiceItem> items, {Map<int, String> brandOf = const {}}) {
+  /// [serverOrder]: with the default sort the server's order is kept, sold-out items included.
+  List<ServiceItem> apply(List<ServiceItem> items, {Map<int, String> brandOf = const {}, bool serverOrder = false}) {
     var out = items.where((s) {
       final price = s.effectivePrice.toDouble();
       if (inStockOnly && !s.inStock) return false;
@@ -962,6 +1112,7 @@ class SearchRefine {
       case SearchSort.discount:
         out.sort((a, b) => (b.discountPercent ?? 0).compareTo(a.discountPercent ?? 0));
     }
+    if (serverOrder && sort == SearchSort.relevance) return out;
     // Out-of-stock items always sit at the bottom, whatever the sort (order within each group is kept).
     return [...out.where((s) => s.inStock), ...out.where((s) => !s.inStock)];
   }

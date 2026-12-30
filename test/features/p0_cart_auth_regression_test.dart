@@ -64,6 +64,13 @@ class MockSecureStorage implements SecureStorage {
       _data.remove('calservices_persistent_cart');
 
   @override
+  Future<String?> getPendingCheckoutsJson() async => _data['pending_checkouts'];
+
+  @override
+  Future<void> setPendingCheckoutsJson(String? json) async =>
+      json == null ? _data.remove('pending_checkouts') : _data['pending_checkouts'] = json;
+
+  @override
   Future<String?> getSelectedAddressJson() async =>
       _data['calservices_selected_address'];
 

@@ -135,6 +135,7 @@ class _ProductSuggestionsGridState extends ConsumerState<ProductSuggestionsGrid>
               final cellW = (c.maxWidth - spacing * 2) / 3;
               final cellH = ProductCard.groceryCardHeight(cardWidth: cellW);
               return GridView.builder(
+                padding: EdgeInsets.zero,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: shown.length,

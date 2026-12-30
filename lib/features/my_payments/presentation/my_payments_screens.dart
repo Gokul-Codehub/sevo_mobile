@@ -58,7 +58,7 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
               return RefreshRunner.run(context, [() => ref.read(paymentHistoryProvider.future)]);
             },
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
               children: [
                 FadeSlideIn(
                   child: Row(children: [
@@ -194,7 +194,7 @@ class RefundsScreen extends ConsumerWidget {
               ref.invalidate(myRefundsProvider);
               return RefreshRunner.run(context, [() => ref.read(myRefundsProvider.future)]);
             },
-            child: ListView(padding: const EdgeInsets.all(16), children: [
+            child: ListView(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom), children: [
               for (var i = 0; i < list.length; i++)
                 FadeSlideIn(index: i, child: RefundCard(refund: list[i])),
               Center(child: TextButton(onPressed: () => context.push('/support/new?topic=refund'), child: const Text('Refund not received? Ask support'))),

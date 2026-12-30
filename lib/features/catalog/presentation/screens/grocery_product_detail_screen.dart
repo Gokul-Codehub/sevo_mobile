@@ -1,5 +1,6 @@
 import '../../../booking/domain/cart_warehouse.dart' show kMarketplaceCartIdOffset;
 import '../../../prebooking/data/prebooking_repository.dart' show isPreBookableProvider;
+import '../../../prebooking/presentation/more_than_stock.dart';
 import '../../domain/recently_viewed.dart';
 import '../../../../shared/layout/responsive.dart';
 import 'dart:async';
@@ -24,6 +25,7 @@ import '../widgets/product_suggestions.dart';
 import '../widgets/notify_me_button.dart';
 import '../widgets/product_reviews_section.dart';
 import '../../../../core/navigation/safe_back.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 part 'grocery_product_detail_screen_part2.dart';
 
@@ -516,6 +518,7 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
                         ] else if (product.maxQuantity > 0 && product.maxQuantity <= 5) ...[
                           const SizedBox(height: 12),
                           _InfoRow(icon: Icons.inventory_2_outlined, text: 'Only ${product.maxQuantity} left in stock', color: AppColors.warning),
+                          NeedMoreLink(service: product),
                         ],
 
                         // Choose unit — sibling units of the SAME product live
@@ -589,8 +592,8 @@ class _GroceryProductDetailBodyState extends ConsumerState<_GroceryProductDetail
   }
 
   Widget _buildCartBar(BuildContext context, WidgetRef ref, ServiceItem product, int quantityInCart, int cartCount) {
-    return SafeArea(
-      top: false,
+    return AboveNavBar(
+      color: Colors.white,
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         decoration: BoxDecoration(

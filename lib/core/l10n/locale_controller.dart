@@ -67,6 +67,7 @@ final localeProvider = StateNotifierProvider<LocaleController, Locale>((ref) => 
 Future<void> showLanguageSheet(BuildContext context, WidgetRef ref) {
   final current = ref.read(localeProvider).languageCode;
   return showModalBottomSheet<void>(
+    useRootNavigator: true,
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(

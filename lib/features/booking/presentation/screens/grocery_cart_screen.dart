@@ -1,5 +1,6 @@
 import '../../../prebooking/presentation/prebook_cart_banner.dart';
 import '../../../prebooking/presentation/stock_rescue.dart';
+import '../../../prebooking/presentation/more_than_stock.dart';
 import '../../../../shared/utils/address_text.dart';
 import '../../../orders/presentation/buy_it_again_strip.dart';
 import '../../../auth/domain/auth_return.dart';
@@ -20,9 +21,11 @@ import '../../domain/marketplace_cart.dart';
 import '../../domain/marketplace_cart_refresh.dart';
 import '../../../orders/data/grocery_orders_repository.dart';
 import '../../../orders/data/marketplace_online_payment.dart' show paymentLauncherProvider;
+import '../../../orders/domain/checkout_cleanup.dart';
 import '../../../orders/presentation/payment_progress_overlay.dart';
 import '../../../../core/errors/api_error.dart';
 import '../../../../core/errors/error_manager.dart';
+import '../../../../core/foundation/foundation_controller.dart' show foundationControllerProvider;
 import '../../../../core/utils/image_url_helper.dart';
 import '../../../../routing/app_router.dart';
 import '../../../../shared/theme/app_colors.dart';
@@ -47,6 +50,7 @@ import '../widgets/coupon_bottom_sheet.dart';
 import '../../../../shared/utils/focus_first_error.dart';
 import '../../../../shared/utils/date_utils.dart';
 import 'package:calservices_customer/shared/widgets/motion.dart';
+import 'package:calservices_customer/shared/widgets/nav_space.dart';
 
 part 'grocery_cart_screen_part2.dart';
   
@@ -144,6 +148,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
   /// customer use it as the delivery address.
   Future<void> _openConfirmLocationSheet(BuildContext context) {
     return showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       showDragHandle: true,
       backgroundColor: Colors.white,
@@ -573,6 +578,15 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     // Held BEFORE the gateway opens: Razorpay is a separate screen, and the cart must still be emptied if this screen
     // was rebuilt or closed while the customer was paying. Money has moved, so the lines must not stay behind.
     final cartNotifier = ref.read(cartProvider.notifier);
+    // Written down before anything is sent: should the app be closed while paying, the bought products still leave the
+    // cart once the order shows up.
+    final cleanup = ref.read(checkoutCleanupProvider);
+    final launcher = ref.read(paymentLauncherProvider);
+    final checkoutNote = await cleanup.beginGrocery(items);
+    if (!context.mounted) {
+      await cleanup.notPlaced(checkoutNote);
+      return;
+    }
     final startedAt = DateTime.now().subtract(const Duration(seconds: 30));
     // While an online payment is pending (UPI often takes a few minutes to confirm) show a spinner card, then an
     // "Order placed" check, instead of leaving the customer on a silent screen who might pay a second time.
@@ -595,7 +609,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
       }
     }
     var result = online
-        ? await repo.payOnline(items, checkout, launcher: ref.read(paymentLauncherProvider), onPhase: onPayPhase)
+        ? await repo.payOnline(items, checkout, launcher: launcher, onPhase: onPayPhase)
         : await repo.place(items, checkout);
     if (payDialogOpen) {
       if (result is Success) {
@@ -621,6 +635,14 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
       _orderKey = null;
       _clearGroceryCoupon();
       cartNotifier.removeMarketplaceLines();
+      await cleanup.done(CheckoutKind.grocery);
+    } else if (result case Failure(:final error)) {
+      final code = error is ValidationError ? error.code : null;
+      if (code == kPaymentCancelled) {
+        await cleanup.cancelled(checkoutNote);
+      } else if (code != kPaymentUnclear && error is! NetworkError && error is! ParseError && error is! ServerError) {
+        await cleanup.notPlaced(checkoutNote);
+      } // else the order may still turn up: CheckoutCleanup keeps looking
     }
     if (!context.mounted) return;
     switch (result) {
@@ -944,6 +966,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     var busy = false;
     final couponsFuture = ref.read(groceryOrdersRepositoryProvider).availableCoupons(items);
     final applied = await showModalBottomSheet<MarketplaceQuote>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
@@ -981,7 +1004,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
           }
 
           return Padding(
-            padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+            padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.paddingOf(ctx).bottom),
             child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1191,7 +1214,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
         ),
         body: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + MediaQuery.paddingOf(context).bottom),
             child: FadeSlideIn(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -1372,8 +1395,9 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 128),
+      body: Builder(
+        builder: (context) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 20 + MediaQuery.paddingOf(context).bottom),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1618,6 +1642,8 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                       final mrp = item.service.mrp;
                       final stockCap = _stockCapFor(item);
                       final overStock = stockCap != null && item.quantity > stockCap;
+                      // What can be delivered now, as far as we know; null when it is plenty.
+                      final lineCap = stockCap ?? (item.service.maxQuantity > 0 && item.service.maxQuantity < 99 ? item.service.maxQuantity : null);
                       return FadeSlideIn(
                      index: index,
                      child: Container(
@@ -1870,11 +1896,8 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                                             ? item.service.maxQuantity
                                             : null);
                                     if (cap != null && item.quantity >= cap) {
-                                      AppToast.show(
-                                        context,
-                                        'Only $cap left in stock for ${item.service.title}.',
-                                        type: AppToastType.error,
-                                      );
+                                      // Asks whether to pre-order the rest; says "Only N in stock" when that is not possible.
+                                      askForMoreThanStock(context, ref, item.service, available: cap, wanted: item.quantity + 1, onCartPage: true);
                                       setState(() {
                                         final pid = marketplaceProductIdOf(item);
                                         if (pid != null) {
@@ -1923,6 +1946,11 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                           ),
                         ],
                       ),
+                      if (lineCap != null && lineCap > 0 && item.quantity >= lineCap)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: NeedMoreLink(service: item.service, available: lineCap, wanted: item.quantity, onCartPage: true),
+                        ),
                       if (overStock) ...[
                         const SizedBox(height: 8),
                         Container(
@@ -2074,6 +2102,16 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
                       ),
                     ],
                   ),
+                  if (_paymentMethod == 'COD' &&
+                      ref.watch(foundationControllerProvider.select((s) => s.config.boolSetting('cod_pay_online_enabled')))) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _isTakeaway
+                          ? 'Pay cash at the counter, or pay online from your order page before you collect it.'
+                          : 'Pay cash at the door, or pay online from your order page any time before delivery.',
+                      style: const TextStyle(fontSize: 11.5, height: 1.35, color: AppColors.textSecondary),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -2124,9 +2162,12 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
           ],
         ),
       ),
+      ),
 
+      // The page shows through behind this card and the navigation bar.
+      extendBody: true,
       // ── Fixed Bottom Bar Matching Uploaded Reference ────────────────────────
-      bottomNavigationBar: Container(
+      bottomNavigationBar: AboveNavBar(child: Container(
         margin: const EdgeInsets.fromLTRB(12, 6, 12, 12),
         padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
         decoration: BoxDecoration(
@@ -2229,7 +2270,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 
@@ -2829,6 +2870,7 @@ class _GroceryCartScreenState extends ConsumerState<GroceryCartScreen> {
     while (true) {
       if (!context.mounted) return;
       final choice = await showModalBottomSheet<String>(
+        useRootNavigator: true,
         context: context,
         showDragHandle: true,
         backgroundColor: Colors.white,

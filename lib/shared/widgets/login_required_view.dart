@@ -25,7 +25,7 @@ class LoginRequiredView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        padding: EdgeInsets.fromLTRB(28, 24, 28, 24 + MediaQuery.paddingOf(context).bottom),
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),

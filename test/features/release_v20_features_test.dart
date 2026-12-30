@@ -1,6 +1,7 @@
 import 'package:calservices_customer/features/booking/domain/cart_notifier.dart';
 import 'package:calservices_customer/features/booking/domain/marketplace_cart.dart';
 import 'package:calservices_customer/features/catalog/data/marketplace_catalog_repository.dart';
+import 'package:calservices_customer/features/catalog/domain/catalog_models.dart';
 import 'package:calservices_customer/features/catalog/domain/search_keywords.dart';
 import 'package:calservices_customer/features/home/data/home_studio_repository.dart';
 import 'package:calservices_customer/features/home/data/homepage_repository.dart';
@@ -170,6 +171,55 @@ void main() {
     test('entityMatchesQuery ignores pack size tokens when matching product name', () {
       const e = SearchEntity(type: 'product', entityId: 10, title: 'Idly Batter', subtitle: 'Fresh', packLabel: '500 g');
       expect(entityMatchesQuery(e, 'idly batter 1kg'), isTrue);
+    });
+
+    test("the server's search phrases come before product names", () {
+      final out = keywordsFromSuggestions({
+        'keywords': ['snacks', 'evening snacks'],
+        'products': [
+          {'title': 'Karthick Snacks Mixture (200 g)'},
+        ],
+      }, SearchMode.groceries, 'snac');
+      expect(out, ['snacks', 'evening snacks', 'karthick snacks mixture']);
+    });
+
+    test('typing shows phrases with a picture and the matching products', () {
+      final t = SearchTyping.fromServer({
+        'keywords': ['snacks'],
+        'keyword_items': [
+          {'text': 'snacks', 'image_url': 'https://x/a.webp', 'department': 'Chips'},
+        ],
+        'products': [
+          {'entity_type': 'product', 'entity_id': 7, 'title': 'Kara Sev', 'price': {'price': 50}, 'is_available': true},
+          {'entity_type': 'package', 'entity_id': 8, 'title': 'Not a product'},
+        ],
+      }, SearchMode.groceries, 'sna');
+      expect((t.suggestions.first.text, t.suggestions.first.imageUrl, t.suggestions.first.department), ('snacks', 'https://x/a.webp', 'Chips'));
+      expect(t.suggestions.last.imageUrl, isNull); // a product name, without a picture of its own
+      expect(t.products.map((p) => p.id), [800000007]);
+    });
+
+    test('suggestions the phone already knows appear before the server answers', () {
+      expect(instantSuggestions('choc', ['chocolates', 'milk'], ['dark chocolate', 'chips']), ['chocolates', 'dark chocolate']);
+      expect(instantSuggestions('c', ['chips'], const []), isEmpty);
+    });
+
+    test('a sold-out product keeps the place the server gave it, unless the customer sorts', () {
+      ServiceItem item(int id, {required bool inStock}) => ServiceItem(id: id, title: 'P$id', slug: 'p$id', price: Decimal.fromInt(id), inStock: inStock);
+      final items = [item(3, inStock: false), item(2, inStock: true)];
+      List<int> ids(List<ServiceItem> l) => [for (final s in l) s.id];
+      expect(ids(const SearchRefine().apply(items, serverOrder: true)), [3, 2]);
+      expect(ids(const SearchRefine().apply(items)), [2, 3]);
+      expect(ids(const SearchRefine(sort: SearchSort.priceLow).apply(items, serverOrder: true)), [2, 3]);
+    });
+
+    test('departments are read, and a server without them gives none', () {
+      final list = SearchDepartment.listFrom([
+        {'id': 100, 'name': 'Chips', 'count': 18},
+        {'id': null, 'name': 'Broken'},
+      ]);
+      expect(list.map((d) => (d.id, d.name, d.count)), [(100, 'Chips', 18)]);
+      expect(SearchDepartment.listFrom(null), isEmpty);
     });
   });
 }

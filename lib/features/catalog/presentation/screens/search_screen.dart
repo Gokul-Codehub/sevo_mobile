@@ -11,13 +11,23 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../../home/domain/home_flow_mode.dart';
 import '../../data/marketplace_catalog_repository.dart';
 import '../../domain/catalog_providers.dart';
+import '../../domain/catalog_models.dart';
+import '../../domain/category_search.dart';
 import '../../domain/search_keywords.dart';
+import '../../../../core/foundation/foundation_controller.dart';
+import '../../../../shared/widgets/app_remote_image.dart';
+import '../widgets/category_match_tile.dart';
+import '../widgets/product_strip.dart';
 import '../../../../core/utils/app_logger.dart';
 
 /// Search box + KEYWORD suggestions, Amazon-style.
 ///
-/// While the customer types, this page shows short keyword phrases only —
-/// never packages, products, images or prices. Choosing a keyword (or
+/// While the customer types, this page shows short keyword phrases, each with
+/// a small picture, and in Groceries a row of matching products that can be
+/// added right there (admin: Remote settings > `search_live_products`). Phrases
+/// the app already knows appear at once, before the server answers.
+/// Above them stand the categories of any level whose name fits, with the levels
+/// they belong to (admin: `search_categories`). Choosing a keyword (or
 /// pressing search on the keyboard) opens the results page for the active
 /// mode: `/search/services?q=...` or `/search/groceries?q=...`.
 ///
@@ -54,9 +64,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   /// Last suggestions shown, kept on screen while the next ones load so the
   /// list doesn't flash empty on every keystroke.
-  List<String> _lastKeywords = const [];
+  SearchTyping _last = const SearchTyping();
 
-  static const _debounceDelay = Duration(milliseconds: 250);
+  static const _debounceDelay = Duration(milliseconds: 180);
 
   late final SearchMode _mode = widget.mode ??
       (ref.read(homeFlowModeProvider) == HomeFlowMode.groceries
@@ -276,6 +286,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     context.push('/search/${_mode.wire}?q=${Uri.encodeQueryComponent(q)}');
   }
 
+  void _openCategory(CategoryMatch c) {
+    _focus.unfocus();
+    ref.read(recentSearchesProvider(_mode).notifier).add(c.name.toLowerCase());
+    context.push(c.route);
+  }
+
   @override
   Widget build(BuildContext context) {
     final live = _controller.text.trim();
@@ -297,6 +313,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             controller: _controller,
             focusNode: _focus,
             autofocus: !widget.startVoice,
+            autocorrect: false, // it "repairs" brands and Tamil words typed in English letters
             textInputAction: TextInputAction.search,
             onChanged: _onChanged,
             onSubmitted: _submit,
@@ -345,7 +362,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         _controller.clear();
                         setState(() {
                           _typed = '';
-                          _lastKeywords = const [];
+                          _last = const SearchTyping();
                         });
                         _focus.requestFocus();
                       },
@@ -364,36 +381,97 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   // ── Typing: keyword suggestions only ──────────────────────────────────────
   Widget _buildSuggestions(String live) {
-    final async = ref.watch(searchSuggestionsProvider((q: _typed, mode: _mode)));
-    final fromServer = async.when(
-      data: (list) {
-        _lastKeywords = list;
-        return list;
-      },
-      loading: () => _lastKeywords,
-      error: (_, __) => const <String>[],
-    );
+    final async = ref.watch(searchTypingProvider((q: _typed, mode: _mode)));
+    // True while what is on screen does not belong to the typed text yet.
+    final waiting = async.isLoading || _typed != live;
+    final answer = async.valueOrNull;
+    if (answer != null && !async.isLoading) _last = answer;
+    final byText = {for (final s in _last.suggestions) s.text: s};
+    final fromServer = waiting
+        ? instantSuggestions(
+            live, byText.keys, ref.watch(searchVocabularyProvider(_mode)).valueOrNull ?? const <String>[])
+        : byText.keys.toList();
     // The customer's own earlier searches that continue what they typed come
     // first (as Amazon does), then the server's suggestions.
     final lower = live.toLowerCase();
     final history = ref
         .watch(recentSearchesProvider(_mode))
         .where((r) => r.toLowerCase().startsWith(lower) && r.toLowerCase() != lower)
-        .map(cleanKeyword);
-    final keywords = <String>{...history, ...fromServer}.take(9).toList();
+        .map(cleanKeyword)
+        .toSet();
+    // Categories come from the tree the app already holds: there at once, and right for what is typed now.
+    final showCategories = ref.watch(foundationControllerProvider.select((s) => s.config.boolSetting('search_categories')));
+    final tree = showCategories && _isGroceries
+        ? ref.watch(marketplaceCategoryTreeProvider).valueOrNull ?? const <MarketplaceCategory>[]
+        : const <MarketplaceCategory>[];
+    final categories = !showCategories
+        ? const <CategoryMatch>[]
+        : _isGroceries
+            ? matchGroceryCategories(tree, live)
+            : matchServiceCategories(ref.watch(categoriesProvider).valueOrNull ?? const [], live);
+    final foundIn = categoriesOfProducts(tree, _last.departments, shown: [for (final c in categories) c.id]);
+    final keywords = <String>{...history.take(3), ...fromServer}.take(categories.isEmpty ? 8 : 6).toList();
+    final showProducts = _isGroceries &&
+        ref.watch(foundationControllerProvider.select((s) => s.config.boolSetting('search_live_products')));
+    final products = showProducts ? _last.products : const <ServiceItem>[];
 
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.zero,
+      padding: EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
       children: [
-        if (async.isLoading) const LinearProgressIndicator(minHeight: 2),
+        // Always the same height, so the list does not jump on every letter.
+        SizedBox(height: 2, child: waiting ? LinearProgressIndicator(minHeight: 2, color: _accent) : null),
+        if (categories.isNotEmpty) ...[
+          const _TypingHeader('Categories'),
+          for (final (i, c) in categories.indexed)
+            CategoryMatchTile(match: c, accent: _accent, onOpen: _openCategory, showBelow: i == 0),
+          const Divider(height: 14, indent: 16, endIndent: 16, color: AppColors.border),
+        ],
         for (final k in keywords)
           _KeywordTile(
             keyword: k,
             query: live,
+            fromHistory: history.contains(k),
+            suggestion: byText[k],
             onTap: () => _submit(k),
             onFill: () => _fill(k),
           ),
+        if (foundIn.isNotEmpty) ...[
+          _TypingHeader('Categories with "$_typed"'),
+          for (final c in foundIn) CategoryMatchTile(match: c, accent: _accent, onOpen: _openCategory),
+        ],
+        if (products.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('Products',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                ),
+                TextButton(
+                  onPressed: () => _submit(live),
+                  style: TextButton.styleFrom(
+                    foregroundColor: _accent,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('See all', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          ),
+          AnimatedOpacity(
+            opacity: waiting ? 0.45 : 1,
+            duration: const Duration(milliseconds: 120),
+            child: ProductStrip(
+              items: products,
+              cardWidth: 136,
+              onOpen: (_, __) => ref.read(recentSearchesProvider(_mode).notifier).add(live),
+            ),
+          ),
+        ],
         // Always a way to search for exactly what was typed.
         if (keywords.isEmpty)
           ListTile(
@@ -504,6 +582,21 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 }
 
+class _TypingHeader extends StatelessWidget {
+  const _TypingHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Text(title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.navy)),
+      );
+}
+
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({required this.title, this.action, this.onAction});
 
@@ -548,12 +641,17 @@ class _SectionHeader extends StatelessWidget {
 /// the phrase into the search box to keep refining it.
 class _KeywordTile extends StatelessWidget {
   const _KeywordTile({
+    this.suggestion,
+    this.fromHistory = false,
     required this.keyword,
     required this.query,
     required this.onTap,
     required this.onFill,
   });
 
+  /// Its picture and category, when the server sent them.
+  final SearchSuggestion? suggestion;
+  final bool fromHistory;
   final String keyword;
   final String query;
   final VoidCallback onTap;
@@ -581,10 +679,30 @@ class _KeywordTile extends StatelessWidget {
         padding: const EdgeInsets.only(left: 16, top: 2, bottom: 2),
         child: Row(
           children: [
-            const Icon(Icons.search_rounded, size: 20, color: AppColors.textSecondary),
-            const SizedBox(width: 14),
+            SizedBox(
+              width: 36,
+              height: 36,
+              child: suggestion?.imageUrl != null && !fromHistory
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: AppRemoteImage(imageUrl: suggestion!.imageUrl!, width: 36, height: 36, fit: BoxFit.cover),
+                    )
+                  : Icon(fromHistory ? Icons.history_rounded : Icons.search_rounded, size: 20, color: AppColors.textSecondary),
+            ),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text.rich(TextSpan(children: _spans()), maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text.rich(TextSpan(children: _spans()), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if ((suggestion?.department ?? '').isNotEmpty && suggestion!.department.toLowerCase() != keyword)
+                    Text('in ${suggestion!.department}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                ],
+              ),
             ),
             IconButton(
               tooltip: 'Use this phrase',

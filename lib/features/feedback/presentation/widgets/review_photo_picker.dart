@@ -32,6 +32,7 @@ class ReviewPhotoPicker extends StatelessWidget {
   Future<void> _add(BuildContext context) async {
     if (photos.length >= max) return;
     final source = await showModalBottomSheet<ImageSource>(
+      useRootNavigator: true,
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
